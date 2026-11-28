@@ -26,23 +26,23 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
     >
       <div className="max-w-4xl mx-auto text-center flex flex-col items-center">
         {/* Top Minimal Pill Badge */}
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.08] bg-white/[0.03] text-neutral-300 text-xs font-medium mb-6 backdrop-blur-md">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#5e6ad2]" />
-          <span>개인 소장 음원을 위한 나만의 클라우드 보관함</span>
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.08] bg-white/[0.03] text-neutral-300 text-xs font-medium mb-6 backdrop-blur-md max-w-full break-keep text-center">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#5e6ad2] shrink-0" />
+          <span className="truncate">개인 소장 음원을 위한 나만의 클라우드 보관함</span>
         </div>
 
         {/* Headline */}
-        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white max-w-3xl leading-[1.15]">
+        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white max-w-3xl leading-[1.15] break-keep">
           스트리밍에 없는 음악도,
           <br />
           <span className="text-neutral-300">어디서나 나만의 플레이리스트로.</span>
         </h1>
 
         {/* Subhead */}
-        <p className="mt-5 text-sm sm:text-base md:text-lg text-neutral-400 max-w-2xl leading-relaxed font-normal">
+        <p className="mt-5 text-sm sm:text-base md:text-lg text-neutral-400 max-w-2xl leading-relaxed font-normal break-keep">
           스트리밍 앱에 없는 커버곡, 라이브, 소장 음원까지.
-          <br className="hidden sm:inline" />
-          초고속 개인 클라우드 보관함에서 원본 음질 그대로, 어디서나 끊김 없이 스트리밍하세요.
+          <br className="hidden sm:inline" /> 초고속 개인 클라우드 보관함에서 원본 음질 그대로,
+          어디서나 끊김 없이 스트리밍하세요.
         </p>
 
         {/* CTA Button Group */}
@@ -66,17 +66,17 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
         </div>
 
         {/* Micro Value Highlights */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-6 text-xs text-neutral-400">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-y-2 gap-x-4 sm:gap-6 text-xs text-neutral-400">
           <div className="flex items-center gap-1.5">
-            <Cloud className="w-3.5 h-3.5 text-[#5e6ad2]" />
+            <Cloud className="w-3.5 h-3.5 text-[#5e6ad2] shrink-0" />
             <span>영구 무료 10GB 클라우드 스토리지</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-[#5e6ad2]" />
+            <Zap className="w-3.5 h-3.5 text-[#5e6ad2] shrink-0" />
             <span>딜레이 없는 초고속 스트리밍</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#5e6ad2]" />
+            <ShieldCheck className="w-3.5 h-3.5 text-[#5e6ad2] shrink-0" />
             <span>개인 전용 격리 암호화</span>
           </div>
         </div>

@@ -24,7 +24,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onNavigateLegal })
         </div>
 
         {/* Right: Legal & Github Links */}
-        <div className="flex items-center gap-5">
+        <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
           <button
             type="button"
             onClick={() => onNavigateLegal?.('privacy')}

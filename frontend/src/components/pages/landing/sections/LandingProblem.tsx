@@ -66,10 +66,10 @@ export const LandingProblem: React.FC = () => {
                   <span className="text-[11px] font-mono text-neutral-400 uppercase tracking-wider block mb-1">
                     {item.tag}
                   </span>
-                  <h3 className="text-base font-semibold text-white tracking-tight mb-2 leading-snug">
+                  <h3 className="text-base font-semibold text-white tracking-tight mb-2 leading-snug break-keep">
                     {item.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal">
+                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal break-keep">
                     {item.desc}
                   </p>
                 </div>

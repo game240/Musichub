@@ -55,19 +55,21 @@ export const PlayerMockup: React.FC = () => {
     <div className="w-full max-w-2xl mx-auto rounded-2xl border border-white/[0.08] bg-[#0f1011]/90 backdrop-blur-xl shadow-2xl shadow-black/80 overflow-hidden text-neutral-200">
       {/* Mockup Header Bar */}
       <div className="h-10 px-4 border-b border-white/[0.06] bg-white/[0.02] flex items-center justify-between text-xs text-neutral-400">
-        <div className="flex items-center gap-2">
-          <div className="flex gap-1.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex gap-1.5 shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
           </div>
-          <span className="ml-2 font-mono text-[11px] text-neutral-500">
-            Music Hub • Direct Cloud Stream
+          <span className="ml-2 font-mono text-[11px] text-neutral-400 truncate">
+            Music Hub
+            <span className="hidden sm:inline text-neutral-600"> • </span>
+            <span className="hidden sm:inline text-neutral-500">Direct Cloud Stream</span>
           </span>
         </div>
 
         {/* Live Audio Equalizer Waveform indicator */}
-        <div className="flex items-center gap-1.5 bg-white/[0.04] px-2 py-1 rounded-full border border-white/[0.06]">
+        <div className="flex items-center gap-1.5 bg-white/[0.04] px-2 py-1 rounded-full border border-white/[0.06] shrink-0">
           <div className="flex items-end gap-[3px] h-4">
             <span
               className={`w-[2.5px] rounded-full bg-[#5e6ad2] ${
@@ -122,7 +124,7 @@ export const PlayerMockup: React.FC = () => {
             <h4 className="text-base md:text-lg font-semibold text-white tracking-tight line-clamp-1">
               {currentTrack.title}
             </h4>
-            <p className="text-xs md:text-sm text-neutral-400 mt-0.5">
+            <p className="text-xs md:text-sm text-neutral-400 mt-0.5 truncate">
               {currentTrack.artist} <span className="text-neutral-600">•</span> {currentTrack.album}
             </p>
           </div>
@@ -176,7 +178,7 @@ export const PlayerMockup: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex items-center gap-2 text-neutral-400 text-xs">
+            <div className="hidden sm:flex items-center gap-2 text-neutral-400 text-xs">
               <Volume2 className="w-4 h-4" />
               <div className="w-16 h-1 rounded-full bg-white/10 overflow-hidden">
                 <div className="w-3/4 h-full bg-neutral-300 rounded-full" />

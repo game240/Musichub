@@ -57,7 +57,7 @@ export const LandingHowItWorks: React.FC = () => {
             return (
               <div
                 key={idx}
-                className="relative rounded-2xl border border-white/[0.08] bg-[#0d0e10] p-6 md:p-8 flex flex-col justify-between"
+                className="relative rounded-2xl border border-white/[0.08] bg-[#0d0e10] p-6 lg:p-8 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between mb-6">
@@ -69,10 +69,10 @@ export const LandingHowItWorks: React.FC = () => {
                     </div>
                   </div>
 
-                  <h3 className="text-lg font-semibold text-white tracking-tight mb-2">
+                  <h3 className="text-lg font-semibold text-white tracking-tight mb-2 break-keep">
                     {item.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal">
+                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal break-keep">
                     {item.desc}
                   </p>
                 </div>
