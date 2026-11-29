@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { MusicFileDto } from '../types/music';
+import type { MusicFileDto, PlayUrlResult } from '../types/music';
 import type { PlaybackStateDto } from '../types/playback';
 import { musicApi } from '../api/musicApi';
 import { userApi } from '../api/userApi';
@@ -91,16 +91,16 @@ function fisherYatesShuffle<T>(array: T[]): T[] {
 const STREAM_URL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 interface CachedStreamUrl {
   playUrl: string;
-  durationMs?: number;
+  durationMs?: number | null;
   cachedAt: number;
 }
 const streamUrlCache = new Map<number, CachedStreamUrl>();
 
-const getCachedOrFetchPlayUrl = async (trackId: number) => {
+const getCachedOrFetchPlayUrl = async (trackId: number): Promise<PlayUrlResult> => {
   const cached = streamUrlCache.get(trackId);
   const now = Date.now();
   if (cached && now - cached.cachedAt < STREAM_URL_CACHE_TTL_MS) {
-    return { playUrl: cached.playUrl, durationMs: cached.durationMs };
+    return { playUrl: cached.playUrl, durationMs: cached.durationMs ?? null };
   }
   const result = await musicApi.getPlayUrl(trackId);
   streamUrlCache.set(trackId, {
@@ -111,26 +111,64 @@ const getCachedOrFetchPlayUrl = async (trackId: number) => {
   return result;
 };
 
-// Prefetch next track stream URL ahead of time to allow zero-delay handover
-// and prevent mobile OS tab freezing during lockscreen / background playback
-const prefetchTrackUrl = (trackId: number) => {
-  const cached = streamUrlCache.get(trackId);
-  const now = Date.now();
-  if (cached && now - cached.cachedAt < STREAM_URL_CACHE_TTL_MS) {
-    return;
+// In-memory artwork URL cache to avoid redundant network calls and mid-song metadata reloads
+const ARTWORK_URL_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+interface CachedArtworkUrl {
+  artworkUrl: string | null;
+  cachedAt: number;
+}
+const artworkUrlCache = new Map<number, CachedArtworkUrl>();
+
+const getCachedArtworkUrl = (trackId: number): string | null | undefined => {
+  const cached = artworkUrlCache.get(trackId);
+  if (cached && Date.now() - cached.cachedAt < ARTWORK_URL_CACHE_TTL_MS) {
+    return cached.artworkUrl;
   }
-  musicApi
-    .getPlayUrl(trackId)
-    .then((result) => {
-      streamUrlCache.set(trackId, {
-        playUrl: result.playUrl,
-        durationMs: result.durationMs,
-        cachedAt: Date.now(),
+  return undefined;
+};
+
+const cacheArtworkUrl = (trackId: number, url: string | null) => {
+  artworkUrlCache.set(trackId, {
+    artworkUrl: url,
+    cachedAt: Date.now(),
+  });
+};
+
+// Prefetch next track stream URL & artwork ahead of time to allow zero-delay handover
+// and prevent mobile OS tab freezing during lockscreen / background playback
+const prefetchTrack = (track: MusicFileDto) => {
+  const trackId = track.id;
+  const now = Date.now();
+
+  // 1. Prefetch stream URL
+  const cachedStream = streamUrlCache.get(trackId);
+  if (!cachedStream || now - cachedStream.cachedAt >= STREAM_URL_CACHE_TTL_MS) {
+    musicApi
+      .getPlayUrl(trackId)
+      .then((result) => {
+        streamUrlCache.set(trackId, {
+          playUrl: result.playUrl,
+          durationMs: result.durationMs,
+          cachedAt: Date.now(),
+        });
+      })
+      .catch(() => {
+        // Ignore prefetch failures; fallback fetch will run when actually played
       });
-    })
-    .catch(() => {
-      // Ignore prefetch failures; fallback fetch will run when actually played
-    });
+  }
+
+  // 2. Prefetch artwork URL if track has artwork and no direct URL yet
+  if (!track.artworkUrl && track.hasArtwork) {
+    const cachedArt = getCachedArtworkUrl(trackId);
+    if (cachedArt === undefined) {
+      musicApi
+        .getArtworkUrl(trackId)
+        .then((url) => {
+          cacheArtworkUrl(trackId, url);
+        })
+        .catch(() => {});
+    }
+  }
 };
 
 const prefetchNextTrackFromState = (state: {
@@ -155,7 +193,7 @@ const prefetchNextTrackFromState = (state: {
 
   const nextTrack = activeQueue[nextIndex];
   if (nextTrack) {
-    prefetchTrackUrl(nextTrack.id);
+    prefetchTrack(nextTrack);
   }
 };
 
@@ -218,17 +256,21 @@ const syncMediaSessionMetadata = (
     return [{ src: '/logo.png', sizes: '512x512', type: 'image/png' }];
   };
 
+  const cachedArt = getCachedArtworkUrl(track.id);
+  const resolvedArtworkUrl = track.artworkUrl || cachedArt;
+
   navigator.mediaSession.metadata = new MediaMetadata({
     title: track.title || track.fileName,
     artist: track.artist || '알 수 없는 아티스트',
     album: track.album || '',
-    artwork: buildArtwork(track.artworkUrl),
+    artwork: buildArtwork(resolvedArtworkUrl),
   });
 
-  if (!track.artworkUrl && track.hasArtwork) {
+  if (!resolvedArtworkUrl && track.hasArtwork) {
     musicApi
       .getArtworkUrl(track.id)
       .then((url) => {
+        cacheArtworkUrl(track.id, url);
         if (url && (!getCurrentTrackId || getCurrentTrackId() === track.id)) {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: track.title || track.fileName,
@@ -306,9 +348,22 @@ const syncMediaSessionPosition = (force = false) => {
 // Native HTML5 Audio singleton
 const initialVolume = loadSavedVolume();
 const audioElement = new Audio();
-audioElement.preload = 'metadata';
+// Use 'auto' preload to ensure mobile browsers buffer beyond the initial chunk,
+// preventing 1-second underruns when the device locks or enters background.
+audioElement.preload = 'auto';
 audioElement.volume = initialVolume;
 audioElement.muted = initialVolume === 0;
+
+// Set audioSession playback mode on iOS Safari (16.4+) to prevent lockscreen audio cut-offs
+if (typeof window !== 'undefined' && 'audioSession' in navigator) {
+  try {
+    (navigator as unknown as { audioSession: { type: string } }).audioSession.type = 'playback';
+  } catch {
+    // Ignore unsupported browser environments
+  }
+}
+
+let hasPrefetchedForCurrentTrack = false;
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
   const prefetchNextTrack = () => prefetchNextTrackFromState(get());
@@ -361,9 +416,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     set({ currentTime: audioElement.currentTime });
     if (!audioElement.paused && audioElement.readyState >= 3) {
       syncMediaSessionPosition(false);
-      // When nearing the end of current track (within 15 seconds), guarantee next track is fresh in cache
+
       const dur = audioElement.duration;
-      if (dur > 0 && dur - audioElement.currentTime <= 15) {
+      const currentPos = audioElement.currentTime;
+
+      // 1. Defer next track prefetch until current audio has stably buffered & played for at least 6s
+      // (or if short track, when >= 2s), leaving 100% bandwidth for initial audio buffering
+      if (!hasPrefetchedForCurrentTrack) {
+        const threshold = dur > 0 && dur < 10 ? 2 : 6;
+        if (currentPos >= threshold) {
+          hasPrefetchedForCurrentTrack = true;
+          prefetchNextTrack();
+        }
+      }
+
+      // 2. When nearing the end of current track (within 15 seconds), guarantee next track is fresh in cache
+      if (dur > 0 && dur - currentPos <= 15) {
         prefetchNextTrack();
       }
     }
@@ -395,7 +463,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     syncMediaSessionPlaybackState(true);
     resetMediaSessionSync();
     syncMediaSessionPosition(true);
-    prefetchNextTrack();
   });
 
   audioElement.addEventListener('play', () => {
@@ -532,6 +599,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       }
 
+      hasPrefetchedForCurrentTrack = false;
+
       set({
         currentTrack: track,
         queue: updatedQueue,
@@ -553,7 +622,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Immediately assign src and play synchronously without pausing first,
         // avoiding audio session tear-down and background tab suspension on mobile OS.
         audioElement.src = cached.playUrl;
-        audioElement.currentTime = 0;
         resetMediaSessionSync();
 
         try {
@@ -570,7 +638,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             isLoading: false,
           });
 
-          prefetchNextTrack();
           return;
         } catch (err: unknown) {
           if (currentSeq !== playSequenceCounter) {
@@ -599,7 +666,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
 
         audioElement.src = playUrl;
-        audioElement.currentTime = 0;
         await audioElement.play();
 
         if (currentSeq !== playSequenceCounter) {
@@ -612,8 +678,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           isPlaying: true,
           isLoading: false,
         });
-
-        prefetchNextTrack();
       } catch (err: unknown) {
         if (currentSeq !== playSequenceCounter) {
           return;
