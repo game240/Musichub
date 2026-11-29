@@ -111,6 +111,54 @@ const getCachedOrFetchPlayUrl = async (trackId: number) => {
   return result;
 };
 
+// Prefetch next track stream URL ahead of time to allow zero-delay handover
+// and prevent mobile OS tab freezing during lockscreen / background playback
+const prefetchTrackUrl = (trackId: number) => {
+  const cached = streamUrlCache.get(trackId);
+  const now = Date.now();
+  if (cached && now - cached.cachedAt < STREAM_URL_CACHE_TTL_MS) {
+    return;
+  }
+  musicApi
+    .getPlayUrl(trackId)
+    .then((result) => {
+      streamUrlCache.set(trackId, {
+        playUrl: result.playUrl,
+        durationMs: result.durationMs,
+        cachedAt: Date.now(),
+      });
+    })
+    .catch(() => {
+      // Ignore prefetch failures; fallback fetch will run when actually played
+    });
+};
+
+const prefetchNextTrackFromState = (state: {
+  queue: MusicFileDto[];
+  shuffledQueue: MusicFileDto[];
+  queueIndex: number;
+  isShuffle: boolean;
+  repeatMode: RepeatMode;
+}) => {
+  const activeQueue =
+    state.isShuffle && state.shuffledQueue.length > 0 ? state.shuffledQueue : state.queue;
+  if (activeQueue.length === 0) return;
+
+  let nextIndex = state.queueIndex + 1;
+  if (nextIndex >= activeQueue.length) {
+    if (state.repeatMode === 'ALL') {
+      nextIndex = 0;
+    } else {
+      return;
+    }
+  }
+
+  const nextTrack = activeQueue[nextIndex];
+  if (nextTrack) {
+    prefetchTrackUrl(nextTrack.id);
+  }
+};
+
 // Monotonically increasing counter to prevent race conditions during rapid track skipping
 let playSequenceCounter = 0;
 
@@ -263,6 +311,8 @@ audioElement.volume = initialVolume;
 audioElement.muted = initialVolume === 0;
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
+  const prefetchNextTrack = () => prefetchNextTrackFromState(get());
+
   // Register standard Media Session API action handlers
   if (typeof window !== 'undefined' && 'mediaSession' in navigator) {
     const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
@@ -311,6 +361,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     set({ currentTime: audioElement.currentTime });
     if (!audioElement.paused && audioElement.readyState >= 3) {
       syncMediaSessionPosition(false);
+      // When nearing the end of current track (within 15 seconds), guarantee next track is fresh in cache
+      const dur = audioElement.duration;
+      if (dur > 0 && dur - audioElement.currentTime <= 15) {
+        prefetchNextTrack();
+      }
     }
   });
 
@@ -340,6 +395,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     syncMediaSessionPlaybackState(true);
     resetMediaSessionSync();
     syncMediaSessionPosition(true);
+    prefetchNextTrack();
   });
 
   audioElement.addEventListener('play', () => {
@@ -401,11 +457,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       playlistOrOptions?: MusicFileDto[] | PlayTrackOptions,
     ) => {
       const currentSeq = ++playSequenceCounter;
-
-      // 1. 이전 음원 즉시 일시정지 (새 곡 로딩 중 이전 곡이 계속 나오는 현상 차단)
-      audioElement.pause();
-      audioElement.currentTime = 0;
-      resetMediaSessionSync();
 
       const state = get();
       let playlist: MusicFileDto[] | undefined;
@@ -493,6 +544,52 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       syncMediaSessionMetadata(track, () => get().currentTrack?.id);
       schedulePlaybackSync();
 
+      // 1. Fast path: check if stream URL is already cached (e.g. via prefetch)
+      const now = Date.now();
+      const cached = streamUrlCache.get(track.id);
+      const isCached = Boolean(cached && now - cached.cachedAt < STREAM_URL_CACHE_TTL_MS);
+
+      if (isCached && cached) {
+        // Immediately assign src and play synchronously without pausing first,
+        // avoiding audio session tear-down and background tab suspension on mobile OS.
+        audioElement.src = cached.playUrl;
+        audioElement.currentTime = 0;
+        resetMediaSessionSync();
+
+        try {
+          await audioElement.play();
+
+          if (currentSeq !== playSequenceCounter) {
+            return;
+          }
+
+          set({
+            streamUrl: cached.playUrl,
+            duration: cached.durationMs ? cached.durationMs / 1000 : 0,
+            isPlaying: true,
+            isLoading: false,
+          });
+
+          prefetchNextTrack();
+          return;
+        } catch (err: unknown) {
+          if (currentSeq !== playSequenceCounter) {
+            return;
+          }
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+          console.warn('Cached audio playback failed, falling back to fresh fetch:', err);
+          streamUrlCache.delete(track.id);
+        }
+      }
+
+      // 2. Slow path: URL is not cached or cached play failed.
+      // Pause existing audio while fetching to prevent lingering sound during network wait.
+      audioElement.pause();
+      audioElement.currentTime = 0;
+      resetMediaSessionSync();
+
       try {
         const { playUrl, durationMs } = await getCachedOrFetchPlayUrl(track.id);
 
@@ -515,6 +612,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           isPlaying: true,
           isLoading: false,
         });
+
+        prefetchNextTrack();
       } catch (err: unknown) {
         if (currentSeq !== playSequenceCounter) {
           return;
@@ -648,6 +747,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               isPlaying: false,
               isLoading: false,
             });
+            prefetchNextTrack();
           })
           .catch(() => {
             set({ isLoading: false });
@@ -671,6 +771,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const next: RepeatMode = current === 'OFF' ? 'ALL' : current === 'ALL' ? 'ONE' : 'OFF';
       set({ repeatMode: next });
       schedulePlaybackSync();
+      prefetchNextTrack();
     },
 
     toggleShuffle: () => {
@@ -708,6 +809,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         });
       }
       schedulePlaybackSync();
+      prefetchNextTrack();
     },
 
     playNext: () => {
@@ -783,6 +885,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       if (added) {
         schedulePlaybackSync();
+        prefetchNextTrack();
       }
       return { added };
     },
@@ -815,6 +918,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       if (addedCount > 0) {
         schedulePlaybackSync();
+        prefetchNextTrack();
       }
       return { addedCount, duplicateCount };
     },
@@ -863,6 +967,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         };
       });
       schedulePlaybackSync();
+      prefetchNextTrack();
     },
 
     clearQueue: () => {
@@ -923,6 +1028,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       });
       schedulePlaybackSync();
+      prefetchNextTrack();
     },
 
     updateTrackInfo: (track: MusicFileDto) => {
