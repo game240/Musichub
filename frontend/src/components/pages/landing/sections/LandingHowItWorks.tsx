@@ -1,5 +1,5 @@
 import React from 'react';
-import { UploadCloud, Tags, Headphones } from 'lucide-react';
+import { UploadCloud, Sparkles, Headphones } from 'lucide-react';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingHowItWorks: React.FC = () => {
@@ -15,7 +15,7 @@ export const LandingHowItWorks: React.FC = () => {
     {
       step: '02',
       title: '자동 메타데이터 정리',
-      icon: Tags,
+      icon: Sparkles,
       desc: '곡 제목, 아티스트, 앨범명, 앨범 커버를 시스템이 자동으로 분석해 정돈된 라이브러리로 구축합니다.',
     },
     {
@@ -57,7 +57,7 @@ export const LandingHowItWorks: React.FC = () => {
             return (
               <div
                 key={idx}
-                className="relative rounded-2xl border border-white/[0.08] bg-[#0d0e10] p-6 lg:p-8 flex flex-col justify-between"
+                className="relative rounded-2xl border border-white/[0.08] bg-[#0d0e10] p-6 md:p-8 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between mb-6">
@@ -69,10 +69,10 @@ export const LandingHowItWorks: React.FC = () => {
                     </div>
                   </div>
 
-                  <h3 className="text-lg font-semibold text-white tracking-tight mb-2 break-keep">
+                  <h3 className="text-lg font-semibold text-white tracking-tight mb-2">
                     {item.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal break-keep">
+                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal">
                     {item.desc}
                   </p>
                 </div>

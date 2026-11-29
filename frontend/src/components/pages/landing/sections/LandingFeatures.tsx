@@ -75,10 +75,10 @@ export const LandingFeatures: React.FC = () => {
                     </span>
                   </div>
 
-                  <h3 className="text-base md:text-lg font-semibold text-white tracking-tight mb-2.5 leading-snug break-keep">
+                  <h3 className="text-base md:text-lg font-semibold text-white tracking-tight mb-2.5 leading-snug">
                     {item.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal break-keep">
+                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed font-normal">
                     {item.description}
                   </p>
                 </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, X, Shield, Zap } from 'lucide-react';
+import { Check, X, Shield, Sparkles } from 'lucide-react';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingSolution: React.FC = () => {
@@ -39,7 +39,7 @@ export const LandingSolution: React.FC = () => {
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-14 md:mb-18">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-[#8590ed] text-xs font-medium mb-3">
-            <Zap className="w-3 h-3" />
+            <Sparkles className="w-3 h-3" />
             <span>The Music Hub Advantage</span>
           </div>
           <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-tight">
@@ -56,13 +56,15 @@ export const LandingSolution: React.FC = () => {
         {/* Comparison Table / Matrix */}
         <div className="rounded-2xl border border-white/[0.08] bg-[#0d0e10] overflow-hidden shadow-xl">
           {/* Table Header */}
-          <div className="hidden md:grid md:grid-cols-12 border-b border-white/[0.08] bg-white/[0.02] text-xs font-medium text-neutral-400">
+          <div className="grid grid-cols-1 md:grid-cols-12 border-b border-white/[0.08] bg-white/[0.02] text-xs font-medium text-neutral-400">
             <div className="md:col-span-3 p-4 md:px-5">비교 항목</div>
-            <div className="md:col-span-3 p-4 md:px-5 text-neutral-400">
+            <div className="hidden md:block md:col-span-3 p-4 md:px-5 text-neutral-400">
               내 기기 직접 보관 (휴대폰, PC)
             </div>
-            <div className="md:col-span-3 p-4 md:px-5 text-neutral-400">일반 스트리밍</div>
-            <div className="md:col-span-3 p-4 md:px-5 text-[#8590ed] font-semibold bg-[#5e6ad2]/10 border-l border-white/[0.08]">
+            <div className="hidden md:block md:col-span-3 p-4 md:px-5 text-neutral-400">
+              일반 스트리밍
+            </div>
+            <div className="hidden md:block md:col-span-3 p-4 md:px-5 text-[#8590ed] font-semibold bg-[#5e6ad2]/10 border-l border-white/[0.08]">
               Music Hub
             </div>
           </div>
@@ -75,12 +77,12 @@ export const LandingSolution: React.FC = () => {
                 className="grid grid-cols-1 md:grid-cols-12 text-xs md:text-sm hover:bg-white/[0.02] transition-colors"
               >
                 {/* Category */}
-                <div className="md:col-span-3 p-4 md:px-5 font-semibold md:font-medium text-white bg-white/[0.02] md:bg-transparent border-b md:border-b-0 border-white/[0.04] flex items-center">
-                  <span className="text-sm md:text-sm tracking-tight">{row.category}</span>
+                <div className="md:col-span-3 p-4 md:px-5 font-medium text-white flex items-center">
+                  <span>{row.category}</span>
                 </div>
 
                 {/* Local Storage */}
-                <div className="md:col-span-3 px-4 pt-3 pb-2 md:py-4 md:px-5 text-neutral-400 flex items-start gap-2">
+                <div className="md:col-span-3 px-4 pb-2 md:py-4 md:px-5 text-neutral-400 flex items-start gap-2">
                   <X className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
                     <span className="md:hidden text-[10px] text-neutral-400 font-mono mb-0.5">
@@ -91,7 +93,7 @@ export const LandingSolution: React.FC = () => {
                 </div>
 
                 {/* Commercial Streaming */}
-                <div className="md:col-span-3 px-4 py-2 md:py-4 md:px-5 text-neutral-400 flex items-start gap-2">
+                <div className="md:col-span-3 px-4 pb-2 md:py-4 md:px-5 text-neutral-400 flex items-start gap-2">
                   <X className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
                     <span className="md:hidden text-[10px] text-neutral-400 font-mono mb-0.5">
@@ -104,10 +106,10 @@ export const LandingSolution: React.FC = () => {
                 </div>
 
                 {/* Music Hub */}
-                <div className="md:col-span-3 p-3 sm:p-4 md:py-4 md:px-5 text-neutral-200 bg-[#5e6ad2]/[0.08] md:bg-[#5e6ad2]/[0.03] md:border-l border-[#5e6ad2]/20 md:border-white/[0.06] rounded-xl md:rounded-none m-3 md:m-0 flex items-start gap-2 border md:border-0 md:border-l">
+                <div className="md:col-span-3 px-4 pb-4 md:py-4 md:px-5 text-neutral-200 bg-[#5e6ad2]/[0.03] md:border-l border-white/[0.06] flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#5e6ad2] flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
-                    <span className="md:hidden text-[10px] text-[#8590ed] font-mono mb-0.5 font-semibold">
+                    <span className="md:hidden text-[10px] text-[#8590ed] font-mono mb-0.5">
                       Music Hub
                     </span>
                     <span className="text-white text-xs md:text-sm font-medium leading-relaxed">
@@ -120,16 +122,12 @@ export const LandingSolution: React.FC = () => {
           </div>
 
           {/* Bottom Security / Trust Footer note */}
-          <div className="p-4 md:px-6 border-t border-white/[0.08] bg-white/[0.01] flex flex-col sm:flex-row items-center justify-between text-xs text-neutral-400 gap-3 text-center sm:text-left">
+          <div className="p-4 md:px-6 border-t border-white/[0.08] bg-white/[0.01] flex flex-col sm:flex-row items-center justify-between text-xs text-neutral-400 gap-2">
             <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#5e6ad2] flex-shrink-0" />
-              <span className="break-keep">
-                글로벌 클라우드 인프라 기반의 독립 저장소로 안전하게 암호화 보관됩니다.
-              </span>
+              <Shield className="w-4 h-4 text-[#5e6ad2]" />
+              <span>글로벌 클라우드 인프라 기반의 독립 저장소로 안전하게 암호화 보관됩니다.</span>
             </div>
-            <span className="font-mono text-[11px] text-neutral-400 shrink-0">
-              Unlimited Free Streaming
-            </span>
+            <span className="font-mono text-[11px] text-neutral-400">Unlimited Free Streaming</span>
           </div>
         </div>
       </div>

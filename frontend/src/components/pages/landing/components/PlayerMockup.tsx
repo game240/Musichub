@@ -13,35 +13,35 @@ interface MockTrack {
 const MOCK_TRACKS: MockTrack[] = [
   {
     id: '1',
-    title: 'a priori [Live from "Harmony"]',
-    artist: 'Mrs. GREEN APPLE',
-    album: 'LIVE from "Harmony" 2024',
-    duration: '03:59',
+    title: 'Square (2017) [Live at Pop Music Festival]',
+    artist: '백예린 (Yerin Baek)',
+    album: 'Festival Bootleg Live 2017',
+    duration: '04:18',
     badge: '라이브 음원',
   },
   {
     id: '2',
-    title: 'Cruel Summer (Duet Live Cover)',
-    artist: '존박 & 안유진 (IVE)',
-    album: '존이냐박이냐 Live Session',
-    duration: '03:00',
+    title: 'Hype Boy (Acoustic Unplugged Session)',
+    artist: 'NewJeans',
+    album: 'Cover & Live Archive',
+    duration: '03:12',
     badge: '미발매 커버',
   },
   {
     id: '3',
-    title: 'Untitled #4 (합주실 원테이크)',
-    artist: 'The Blue Attic (푸른 다락방)',
-    album: '합주실 레코딩 Tape Vol.1',
-    duration: '03:24',
+    title: '고양이 (Cat) [Studio Demo Ver.]',
+    artist: '선우정아 (Sunwoojunga)',
+    album: 'Secret Soundcloud Gems',
+    duration: '03:45',
     badge: '사운드클라우드',
   },
   {
     id: '4',
-    title: 'Get Lucky (feat. Pharrell Williams)',
-    artist: 'Daft Punk',
-    album: 'Random Access Memories (Vinyl Rip)',
-    duration: '06:09',
-    badge: '바이닐 립 24bit',
+    title: 'Space Oddity (2016 Remaster FLAC)',
+    artist: 'David Bowie',
+    album: 'Original CD Vinyl Rip',
+    duration: '05:14',
+    badge: 'CD 리핑 24bit',
   },
 ];
 
@@ -55,21 +55,19 @@ export const PlayerMockup: React.FC = () => {
     <div className="w-full max-w-2xl mx-auto rounded-2xl border border-white/[0.08] bg-[#0f1011]/90 backdrop-blur-xl shadow-2xl shadow-black/80 overflow-hidden text-neutral-200">
       {/* Mockup Header Bar */}
       <div className="h-10 px-4 border-b border-white/[0.06] bg-white/[0.02] flex items-center justify-between text-xs text-neutral-400">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex gap-1.5 shrink-0">
+        <div className="flex items-center gap-2">
+          <div className="flex gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
           </div>
-          <span className="ml-2 font-mono text-[11px] text-neutral-400 truncate">
-            Music Hub
-            <span className="hidden sm:inline text-neutral-600"> • </span>
-            <span className="hidden sm:inline text-neutral-500">Direct Cloud Stream</span>
+          <span className="ml-2 font-mono text-[11px] text-neutral-500">
+            Music Hub • Direct Cloud Stream
           </span>
         </div>
 
         {/* Live Audio Equalizer Waveform indicator */}
-        <div className="flex items-center gap-1.5 bg-white/[0.04] px-2 py-1 rounded-full border border-white/[0.06] shrink-0">
+        <div className="flex items-center gap-1.5 bg-white/[0.04] px-2 py-1 rounded-full border border-white/[0.06]">
           <div className="flex items-end gap-[3px] h-4">
             <span
               className={`w-[2.5px] rounded-full bg-[#5e6ad2] ${
@@ -124,7 +122,7 @@ export const PlayerMockup: React.FC = () => {
             <h4 className="text-base md:text-lg font-semibold text-white tracking-tight line-clamp-1">
               {currentTrack.title}
             </h4>
-            <p className="text-xs md:text-sm text-neutral-400 mt-0.5 truncate">
+            <p className="text-xs md:text-sm text-neutral-400 mt-0.5">
               {currentTrack.artist} <span className="text-neutral-600">•</span> {currentTrack.album}
             </p>
           </div>
@@ -178,7 +176,7 @@ export const PlayerMockup: React.FC = () => {
               </button>
             </div>
 
-            <div className="hidden sm:flex items-center gap-2 text-neutral-400 text-xs">
+            <div className="flex items-center gap-2 text-neutral-400 text-xs">
               <Volume2 className="w-4 h-4" />
               <div className="w-16 h-1 rounded-full bg-white/10 overflow-hidden">
                 <div className="w-3/4 h-full bg-neutral-300 rounded-full" />

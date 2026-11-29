@@ -4,7 +4,7 @@ import {
   Disc3,
   Cloud,
   ShieldCheck,
-  Play,
+  Sparkles,
   AlertCircle,
   Mail,
   Lock,
@@ -288,7 +288,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateLegal, onBackToL
             <span>클라우드 스토리지</span>
           </div>
           <div className="p-2 sm:p-3 bg-white/[0.03] rounded-xl border border-white/[0.06] flex flex-col items-center gap-1.5">
-            <Play className="w-4 h-4 text-[#8590ea]" />
+            <Sparkles className="w-4 h-4 text-[#8590ea]" />
             <span>실시간 재생</span>
           </div>
           <div className="p-2 sm:p-3 bg-white/[0.03] rounded-xl border border-white/[0.06] flex flex-col items-center gap-1.5">
