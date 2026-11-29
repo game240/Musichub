@@ -4,15 +4,24 @@ import { FileText, AlertTriangle, Music, Scale } from 'lucide-react';
 
 interface TermsOfServicePageProps {
   onBack: () => void;
+  onNavigateLegal?: (route: 'privacy' | 'terms') => void;
+  backButtonLabel?: string;
 }
 
-export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({ onBack }) => {
+export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
+  onBack,
+  onNavigateLegal,
+  backButtonLabel,
+}) => {
   return (
     <LegalLayout
+      currentTab="terms"
       title="서비스 이용약관"
       subtitle="Music Hub(이하 '서비스')를 이용해 주셔서 감사합니다. 본 약관은 서비스 이용에 관한 권리, 의무 및 책임사항을 규정합니다."
       lastUpdated="2026년 11월 21일"
       onBack={onBack}
+      onNavigateLegal={onNavigateLegal}
+      backButtonLabel={backButtonLabel}
     >
       {/* Overview Card */}
       <div className="p-4 sm:p-5 rounded-lg border border-white/[0.08] bg-[#0f1011] text-neutral-300 space-y-2">

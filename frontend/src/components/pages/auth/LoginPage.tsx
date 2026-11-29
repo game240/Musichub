@@ -14,17 +14,27 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import axios from 'axios';
+import type { UserDto } from '../../../types/auth';
 import { useAuthStore } from '../../../stores/authStore';
 import { authApi } from '../../../api/authApi';
 import { Button } from '../../atoms/Button';
 import { Input } from '../../atoms/Input';
 
 interface LoginPageProps {
+  currentUser?: UserDto | null;
+  onLoginSuccess?: () => void;
   onNavigateLegal?: (route: 'privacy' | 'terms') => void;
   onBackToLanding?: () => void;
+  onBackToLibrary?: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateLegal, onBackToLanding }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({
+  currentUser,
+  onLoginSuccess,
+  onNavigateLegal,
+  onBackToLanding,
+  onBackToLibrary,
+}) => {
   const { setAuth } = useAuthStore();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -191,6 +201,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateLegal, onBackToL
           password,
         });
         setAuth(res.user, res.accessToken);
+        onLoginSuccess?.();
       } else {
         const res = await authApi.register({
           email: trimmedEmail,
@@ -199,6 +210,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateLegal, onBackToL
           displayName: displayName.trim() || undefined,
         });
         setAuth(res.user, res.accessToken);
+        onLoginSuccess?.();
       }
     } catch (err: unknown) {
       let message = mode === 'login' ? '로그인에 실패했습니다.' : '회원가입에 실패했습니다.';
@@ -224,6 +236,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateLegal, onBackToL
       setError(null);
       const res = await authApi.loginWithGoogle(credentialResponse.credential);
       setAuth(res.user, res.accessToken);
+      onLoginSuccess?.();
     } catch (err: unknown) {
       let message = 'Google 로그인에 실패했습니다.';
       if (axios.isAxiosError(err) && err.response?.data?.message) {
@@ -254,23 +267,54 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigateLegal, onBackToL
       },
       'dev-access-token-local',
     );
+    onLoginSuccess?.();
+  };
+
+  const handleHistoryBack = () => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else if (currentUser && onBackToLibrary) {
+      onBackToLibrary();
+    } else if (onBackToLanding) {
+      onBackToLanding();
+    } else {
+      window.location.href = '/';
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#08090a] flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden">
-      {/* Top back to landing button */}
-      {onBackToLanding ? (
-        <button
-          type="button"
-          onClick={onBackToLanding}
-          className="absolute top-6 left-6 text-xs text-neutral-400 hover:text-white transition-colors flex items-center gap-1.5 z-20 py-1.5 px-3 rounded-lg border border-white/[0.08] bg-white/[0.03] backdrop-blur-md"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>서비스 소개로 돌아가기</span>
-        </button>
-      ) : null}
+      {/* Top-left unified '뒤로가기' button */}
+      <button
+        type="button"
+        onClick={handleHistoryBack}
+        className="absolute top-6 left-6 text-xs text-neutral-400 hover:text-white transition-colors flex items-center gap-1.5 z-20 py-1.5 px-3 rounded-lg border border-white/[0.08] bg-white/[0.03] backdrop-blur-md"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        <span>뒤로가기</span>
+      </button>
 
       <div className="w-full max-w-md bg-[#0f1011] border border-white/[0.1] rounded-2xl p-5 sm:p-8 shadow-2xl backdrop-blur-2xl relative z-10 flex flex-col items-center text-center">
+        {/* Existing Session Alert Banner */}
+        {currentUser ? (
+          <div className="w-full mb-5 p-3 rounded-xl border border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-left flex items-center justify-between gap-3">
+            <div className="text-xs truncate">
+              <span className="text-neutral-400 block text-[11px]">현재 로그인된 계정</span>
+              <span className="font-semibold text-white truncate block">{currentUser.email}</span>
+            </div>
+            {onBackToLibrary ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onBackToLibrary}
+                className="shrink-0 text-xs !h-7 !px-2.5"
+              >
+                보관함 이동
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Logo */}
         <div className="p-3.5 bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 rounded-2xl shadow-lg shadow-[#5e6ad2]/10 text-[#5e6ad2] mb-5">
           <Disc3 className="w-8 h-8" />

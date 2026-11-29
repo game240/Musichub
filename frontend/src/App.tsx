@@ -47,6 +47,7 @@ const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading, checkAuthSession, logout } = useAuthStore();
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(getRouteFromPath);
+  const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
 
   useEffect(() => {
     checkAuthSession();
@@ -60,13 +61,52 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // Automatic scroll restoration to top on route change
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [currentRoute]);
+
   const navigateToLegal = (route: 'privacy' | 'terms') => {
+    if (currentRoute !== 'privacy' && currentRoute !== 'terms') {
+      if (currentRoute === 'login') {
+        setLegalOrigin('login');
+      } else if (currentRoute === 'about') {
+        setLegalOrigin('about');
+      } else {
+        setLegalOrigin('home');
+      }
+    }
     const targetUrl = route === 'privacy' ? '/privacy' : '/terms';
     if (window.location.pathname !== targetUrl) {
       window.history.pushState({}, '', targetUrl);
     }
     setCurrentRoute(route);
   };
+
+  const navigateBackFromLegal = () => {
+    if (legalOrigin === 'login') {
+      if (window.location.pathname !== '/login') {
+        window.history.pushState({}, '', '/login');
+      }
+      setCurrentRoute('login');
+    } else if (legalOrigin === 'about') {
+      if (window.location.pathname !== '/about') {
+        window.history.pushState({}, '', '/about');
+      }
+      setCurrentRoute('about');
+    } else {
+      navigateBack();
+    }
+  };
+
+  const legalBackLabel =
+    legalOrigin === 'login'
+      ? '로그인 화면으로 돌아가기'
+      : legalOrigin === 'about'
+        ? '서비스 소개로 돌아가기'
+        : isAuthenticated
+          ? '내 보관함으로 돌아가기'
+          : '서비스 소개로 돌아가기';
 
   const navigateToAdmin = () => {
     if (window.location.pathname !== '/admin/users') {
@@ -89,6 +129,13 @@ const AppContent: React.FC = () => {
     setCurrentRoute('login');
   };
 
+  const navigateToAbout = () => {
+    if (window.location.pathname !== '/about') {
+      window.history.pushState({}, '', '/about');
+    }
+    setCurrentRoute('about');
+  };
+
   const navigateBack = () => {
     if (window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
@@ -96,12 +143,31 @@ const AppContent: React.FC = () => {
     setCurrentRoute(null);
   };
 
+  const handleLoginSuccess = () => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setCurrentRoute(null);
+  };
+
   if (currentRoute === 'privacy') {
-    return <PrivacyPolicyPage onBack={navigateBack} />;
+    return (
+      <PrivacyPolicyPage
+        onBack={navigateBackFromLegal}
+        onNavigateLegal={navigateToLegal}
+        backButtonLabel={legalBackLabel}
+      />
+    );
   }
 
   if (currentRoute === 'terms') {
-    return <TermsOfServicePage onBack={navigateBack} />;
+    return (
+      <TermsOfServicePage
+        onBack={navigateBackFromLegal}
+        onNavigateLegal={navigateToLegal}
+        backButtonLabel={legalBackLabel}
+      />
+    );
   }
 
   if (isLoading) {
@@ -113,9 +179,23 @@ const AppContent: React.FC = () => {
     );
   }
 
+  // Top-level /login route: Accessible even when authenticated
+  if (currentRoute === 'login') {
+    return (
+      <LoginPage
+        currentUser={user}
+        onLoginSuccess={handleLoginSuccess}
+        onNavigateLegal={navigateToLegal}
+        onBackToLanding={navigateBack}
+        onBackToLibrary={handleLoginSuccess}
+      />
+    );
+  }
+
   if (currentRoute === 'about') {
     return (
       <LandingPage
+        isAuthenticated={isAuthenticated}
         onLogin={isAuthenticated ? navigateBack : navigateToLogin}
         onNavigateLegal={navigateToLegal}
       />
@@ -123,11 +203,14 @@ const AppContent: React.FC = () => {
   }
 
   if (!isAuthenticated) {
-    if (currentRoute === 'login') {
-      return <LoginPage onNavigateLegal={navigateToLegal} onBackToLanding={navigateBack} />;
-    }
     // Default entry point for unauthenticated visitors is the landing intro page
-    return <LandingPage onLogin={navigateToLogin} onNavigateLegal={navigateToLegal} />;
+    return (
+      <LandingPage
+        isAuthenticated={false}
+        onLogin={navigateToLogin}
+        onNavigateLegal={navigateToLegal}
+      />
+    );
   }
 
   if (currentRoute === 'admin-users' && user?.role === 'ADMIN') {
@@ -159,6 +242,7 @@ const AppContent: React.FC = () => {
             user={user}
             onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
             onNavigateAdmin={navigateToAdmin}
+            onNavigateAbout={navigateToAbout}
             onLogout={logout}
           />
         </div>
