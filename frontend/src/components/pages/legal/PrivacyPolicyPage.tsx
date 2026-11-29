@@ -4,15 +4,24 @@ import { Shield, Lock, Database, Trash2, Mail, UserCheck } from 'lucide-react';
 
 interface PrivacyPolicyPageProps {
   onBack: () => void;
+  onNavigateLegal?: (route: 'privacy' | 'terms') => void;
+  backButtonLabel?: string;
 }
 
-export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({ onBack }) => {
+export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
+  onBack,
+  onNavigateLegal,
+  backButtonLabel,
+}) => {
   return (
     <LegalLayout
+      currentTab="privacy"
       title="개인정보처리방침"
       subtitle="Music Hub(이하 '서비스')는 정보통신망 이용촉진 및 정보보호 등에 관한 법률 및 개인정보 보호법을 준수하며, 이용자의 개인정보를 소중하게 보호합니다."
       lastUpdated="2026년 11월 21일"
       onBack={onBack}
+      onNavigateLegal={onNavigateLegal}
+      backButtonLabel={backButtonLabel}
     >
       {/* Overview Card */}
       <div className="p-4 sm:p-5 rounded-lg border border-white/[0.08] bg-[#0f1011] text-neutral-300 space-y-2">
