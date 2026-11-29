@@ -129,6 +129,13 @@ const AppContent: React.FC = () => {
     setCurrentRoute('login');
   };
 
+  const navigateToAbout = () => {
+    if (window.location.pathname !== '/about') {
+      window.history.pushState({}, '', '/about');
+    }
+    setCurrentRoute('about');
+  };
+
   const navigateBack = () => {
     if (window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
@@ -235,6 +242,7 @@ const AppContent: React.FC = () => {
             user={user}
             onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
             onNavigateAdmin={navigateToAdmin}
+            onNavigateAbout={navigateToAbout}
             onLogout={logout}
           />
         </div>
