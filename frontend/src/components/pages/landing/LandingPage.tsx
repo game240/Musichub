@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, Disc3 } from 'lucide-react';
 import { LandingHeader } from './sections/LandingHeader';
 import { LandingHero } from './sections/LandingHero';
 import { LandingProblem } from './sections/LandingProblem';
@@ -34,7 +34,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLogin, onNavigateLeg
         <section className="py-20 md:py-28 px-4 md:px-6 border-t border-white/[0.08] bg-[#090a0b] relative overflow-hidden text-center">
           <div className="max-w-2xl mx-auto relative z-10 flex flex-col items-center">
             <div className="w-12 h-12 rounded-2xl bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 flex items-center justify-center text-[#8590ed] mb-6 shadow-lg shadow-[#5e6ad2]/20">
-              <Sparkles className="w-6 h-6" />
+              <Disc3 className="w-6 h-6" />
             </div>
             <h2 className="text-2xl sm:text-4xl font-bold text-white tracking-tight leading-tight break-keep">
               지금, 잠자고 있는 소장 음원을

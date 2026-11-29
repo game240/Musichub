@@ -1,5 +1,5 @@
 import React from 'react';
-import { UploadCloud, Sparkles, Headphones } from 'lucide-react';
+import { UploadCloud, Tags, Headphones } from 'lucide-react';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingHowItWorks: React.FC = () => {
@@ -15,7 +15,7 @@ export const LandingHowItWorks: React.FC = () => {
     {
       step: '02',
       title: '자동 메타데이터 정리',
-      icon: Sparkles,
+      icon: Tags,
       desc: '곡 제목, 아티스트, 앨범명, 앨범 커버를 시스템이 자동으로 분석해 정돈된 라이브러리로 구축합니다.',
     },
     {

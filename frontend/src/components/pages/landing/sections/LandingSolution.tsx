@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, X, Shield, Sparkles } from 'lucide-react';
+import { Check, X, Shield, Zap } from 'lucide-react';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingSolution: React.FC = () => {
@@ -39,7 +39,7 @@ export const LandingSolution: React.FC = () => {
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-14 md:mb-18">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-[#8590ed] text-xs font-medium mb-3">
-            <Sparkles className="w-3 h-3" />
+            <Zap className="w-3 h-3" />
             <span>The Music Hub Advantage</span>
           </div>
           <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-tight">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Disc3, LogIn, Sparkles, Menu, X } from 'lucide-react';
+import { Disc3, LogIn, Menu, X } from 'lucide-react';
 import { Button } from '../../../atoms/Button';
 
 interface LandingHeaderProps {
@@ -106,7 +106,6 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ onLogin }) => {
               onClick={onLogin}
               className="text-xs font-medium !h-8 !px-3.5 bg-[#5e6ad2] hover:bg-[#6f7cf4] text-white shadow-md shadow-[#5e6ad2]/25"
             >
-              <Sparkles className="w-3.5 h-3.5 mr-1 text-white/90" />
               무료로 시작하기
             </Button>
           </div>

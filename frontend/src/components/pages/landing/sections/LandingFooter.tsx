@@ -9,18 +9,12 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onNavigateLegal })
   return (
     <footer className="border-t border-white/[0.08] bg-[#070809] py-12 px-4 md:px-6 text-xs text-neutral-400">
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-        {/* Left: Brand & Copy */}
-        <div className="flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md bg-[#5e6ad2] flex items-center justify-center">
-              <Disc3 className="w-3.5 h-3.5 text-white" />
-            </div>
-            <span className="font-semibold text-white tracking-tight text-sm">Music Hub</span>
+        {/* Left: Brand */}
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded-md bg-[#5e6ad2] flex items-center justify-center">
+            <Disc3 className="w-3.5 h-3.5 text-white" />
           </div>
-          <span className="hidden sm:inline text-neutral-400">•</span>
-          <p className="text-neutral-400 text-xs">
-            나만의 소장 음원을 위한 클라우드 스트리밍 락커.
-          </p>
+          <span className="font-semibold text-white tracking-tight text-sm">Music Hub</span>
         </div>
 
         {/* Right: Legal & Github Links */}
@@ -40,7 +34,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onNavigateLegal })
             서비스이용약관
           </button>
           <a
-            href="https://github.com"
+            href="https://github.com/game240/Musichub"
             target="_blank"
             rel="noreferrer"
             className="text-neutral-400 hover:text-white transition-colors flex items-center gap-1"
