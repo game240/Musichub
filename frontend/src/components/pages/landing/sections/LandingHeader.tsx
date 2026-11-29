@@ -3,10 +3,11 @@ import { Disc3, LogIn, Menu, X } from 'lucide-react';
 import { Button } from '../../../atoms/Button';
 
 interface LandingHeaderProps {
+  isAuthenticated?: boolean;
   onLogin: () => void;
 }
 
-export const LandingHeader: React.FC<LandingHeaderProps> = ({ onLogin }) => {
+export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, onLogin }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -29,7 +30,6 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ onLogin }) => {
   const navLinks = [
     { label: '문제점', href: '#problem' },
     { label: '해결책', href: '#solution' },
-    { label: '주요 기능', href: '#features' },
     { label: '이용 방법', href: '#how-it-works' },
     { label: '자주 묻는 질문', href: '#faq' },
   ];
@@ -94,26 +94,37 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ onLogin }) => {
 
           {/* Action Buttons */}
           <div className="hidden md:flex items-center md:gap-2 lg:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onLogin}
-              className="text-xs font-medium text-neutral-300 hover:text-white px-2.5 lg:px-3 py-1.5 transition-colors flex items-center gap-1.5"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>로그인</span>
-            </button>
-            <Button
-              onClick={onLogin}
-              className="text-xs font-medium !h-8 !px-3.5 bg-[#5e6ad2] hover:bg-[#6f7cf4] text-white shadow-md shadow-[#5e6ad2]/25"
-            >
-              무료로 시작하기
-            </Button>
+            {isAuthenticated ? (
+              <Button
+                onClick={onLogin}
+                className="text-xs font-medium !h-8 !px-3.5 bg-[#5e6ad2] hover:bg-[#6f7cf4] text-white shadow-md shadow-[#5e6ad2]/25"
+              >
+                내 보관함으로 이동
+              </Button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onLogin}
+                  className="text-xs font-medium text-neutral-300 hover:text-white px-2.5 lg:px-3 py-1.5 transition-colors flex items-center gap-1.5"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>로그인</span>
+                </button>
+                <Button
+                  onClick={onLogin}
+                  className="text-xs font-medium !h-8 !px-3.5 bg-[#5e6ad2] hover:bg-[#6f7cf4] text-white shadow-md shadow-[#5e6ad2]/25"
+                >
+                  무료로 시작하기
+                </Button>
+              </>
+            )}
           </div>
 
           {/* Mobile Menu Toggle */}
           <div className="flex md:hidden items-center gap-2">
             <Button onClick={onLogin} className="text-xs !h-7 !px-2.5 bg-[#5e6ad2] text-white">
-              로그인
+              {isAuthenticated ? '보관함' : '로그인'}
             </Button>
             <button
               type="button"
@@ -157,7 +168,7 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ onLogin }) => {
                 }}
                 className="w-full text-xs !h-9 bg-[#5e6ad2] hover:bg-[#6f7cf4] text-white shadow-md shadow-[#5e6ad2]/20"
               >
-                무료로 내 보관함 만들기
+                {isAuthenticated ? '내 보관함으로 이동' : '무료로 내 보관함 만들기'}
               </Button>
             </div>
           </div>

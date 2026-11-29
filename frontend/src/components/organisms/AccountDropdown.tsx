@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { User, LogOut, ShieldCheck, ChevronDown, Users } from 'lucide-react';
+import { User, LogOut, ShieldCheck, ChevronDown, Users, Info } from 'lucide-react';
 import { formatBytes } from '../../utils/formatBytes';
 import type { UserRole } from '../../types/auth';
 
@@ -13,6 +13,7 @@ export interface AccountDropdownProps {
   };
   onOpenSecurityModal: () => void;
   onNavigateAdmin?: () => void;
+  onNavigateAbout?: () => void;
   onLogout: () => void;
 }
 
@@ -20,6 +21,7 @@ export const AccountDropdown: React.FC<AccountDropdownProps> = ({
   user,
   onOpenSecurityModal,
   onNavigateAdmin,
+  onNavigateAbout,
   onLogout,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -143,6 +145,20 @@ export const AccountDropdown: React.FC<AccountDropdownProps> = ({
             <ShieldCheck className="w-4 h-4 text-[#5e6ad2]" />
             <span>계정 보안 및 로그인 수단 관리</span>
           </button>
+
+          {onNavigateAbout ? (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onNavigateAbout();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-neutral-200 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer text-left"
+            >
+              <Info className="w-4 h-4 text-[#8590ea]" />
+              <span>서비스 소개</span>
+            </button>
+          ) : null}
 
           <div className="h-[1px] bg-white/[0.06] my-1" />
 
