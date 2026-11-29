@@ -257,6 +257,10 @@ export const GlobalPlayer: React.FC = () => {
         onClearQueue={clearQueue}
         onToggleShuffle={toggleShuffle}
         onReorderTrack={reorderQueue}
+        volume={volume}
+        isMuted={isMuted}
+        onVolumeChange={setVolume}
+        onToggleMute={toggleMute}
       />
     </>
   );

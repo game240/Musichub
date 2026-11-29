@@ -10,6 +10,7 @@ export interface VolumeSliderProps {
   onToggleMute: () => void;
   showPercentage?: boolean;
   className?: string;
+  sliderClassName?: string;
 }
 
 export const VolumeSlider: React.FC<VolumeSliderProps> = ({
@@ -19,6 +20,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
   onToggleMute,
   showPercentage = true,
   className = '',
+  sliderClassName = 'w-24',
 }) => {
   const effectiveVolume = isMuted ? 0 : volume;
   const percentage = Math.round(effectiveVolume * 100);
@@ -44,7 +46,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
           {renderIcon()}
         </button>
       </Tooltip>
-      <div className="w-24">
+      <div className={sliderClassName}>
         <Slider
           min={0}
           max={1}
