@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ListMusic, Download, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
 import { usePlayerStore } from '../../../stores/playerStore';
 import { TrackArtwork } from '../../molecules/TrackArtwork';
@@ -40,6 +40,53 @@ export const GlobalPlayer: React.FC = () => {
 
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isDownloadingCurrent, setIsDownloadingCurrent] = useState(false);
+
+  // Sync isQueueOpen with browser history state (supports mobile hardware/browser back gesture)
+  useEffect(() => {
+    // If refreshed while drawer was open, clean up leftover history state
+    if (window.history.state?.musichubDrawer === 'queue') {
+      const cleanState = { ...window.history.state };
+      delete cleanState.musichubDrawer;
+      window.history.replaceState(cleanState, '');
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const hasQueueState = event.state?.musichubDrawer === 'queue';
+      setIsQueueOpen(hasQueueState);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (window.history.state?.musichubDrawer === 'queue') {
+        window.history.back();
+      }
+    };
+  }, []);
+
+  const openQueue = useCallback(() => {
+    if (!isQueueOpen) {
+      window.history.pushState({ ...window.history.state, musichubDrawer: 'queue' }, '');
+      setIsQueueOpen(true);
+    }
+  }, [isQueueOpen]);
+
+  const closeQueue = useCallback(() => {
+    if (isQueueOpen) {
+      setIsQueueOpen(false);
+      if (window.history.state?.musichubDrawer === 'queue') {
+        window.history.back();
+      }
+    }
+  }, [isQueueOpen]);
+
+  const toggleQueue = useCallback(() => {
+    if (isQueueOpen) {
+      closeQueue();
+    } else {
+      openQueue();
+    }
+  }, [isQueueOpen, openQueue, closeQueue]);
 
   const handleDownloadCurrent = async () => {
     if (!currentTrack || isDownloadingCurrent) return;
@@ -93,7 +140,7 @@ export const GlobalPlayer: React.FC = () => {
           {/* Metadata */}
           <div
             className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer"
-            onClick={() => setIsQueueOpen(true)}
+            onClick={openQueue}
           >
             <TrackArtwork
               trackId={currentTrack.id}
@@ -148,7 +195,7 @@ export const GlobalPlayer: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setIsQueueOpen((prev) => !prev)}
+              onClick={toggleQueue}
               aria-label="재생목록 열기"
               className={`p-1.5 rounded-lg border transition-colors cursor-pointer ml-0.5 ${
                 isQueueOpen
@@ -226,9 +273,7 @@ export const GlobalPlayer: React.FC = () => {
           <Tooltip content="재생목록" side="top">
             <button
               type="button"
-              onClick={() => {
-                setIsQueueOpen((prev) => !prev);
-              }}
+              onClick={toggleQueue}
               className={`p-2 rounded-lg border transition-colors duration-150 cursor-pointer ${
                 isQueueOpen
                   ? 'text-[#8590ea] bg-[#5e6ad2]/15 border-[#5e6ad2]/30'
@@ -244,9 +289,7 @@ export const GlobalPlayer: React.FC = () => {
       {/* Queue Drawer */}
       <PlayerQueueDrawer
         isOpen={isQueueOpen}
-        onClose={() => {
-          setIsQueueOpen(false);
-        }}
+        onClose={closeQueue}
         queue={isShuffle && shuffledQueue.length > 0 ? shuffledQueue : queue}
         isShuffle={isShuffle}
         currentTrackId={currentTrack.id}
