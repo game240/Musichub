@@ -3,6 +3,7 @@ import { ListMusic, Trash2, X, Music, Shuffle, GripVertical } from 'lucide-react
 import type { MusicFileDto } from '../../../../types/music';
 import { formatDurationMs } from '../../../../utils/formatTime';
 import { Tooltip } from '../../../atoms/Tooltip';
+import { VolumeSlider } from '../../../molecules/VolumeSlider';
 import { useFlipList } from './useFlipList';
 import { useQueueDragAndDrop } from './useQueueDragAndDrop';
 
@@ -17,6 +18,10 @@ export interface PlayerQueueDrawerProps {
   onClearQueue: () => void;
   onToggleShuffle?: () => void;
   onReorderTrack?: (fromIndex: number, toIndex: number) => void;
+  volume?: number;
+  isMuted?: boolean;
+  onVolumeChange?: (volume: number) => void;
+  onToggleMute?: () => void;
 }
 
 export const PlayerQueueDrawer: React.FC<PlayerQueueDrawerProps> = ({
@@ -30,6 +35,10 @@ export const PlayerQueueDrawer: React.FC<PlayerQueueDrawerProps> = ({
   onClearQueue,
   onToggleShuffle,
   onReorderTrack,
+  volume,
+  isMuted = false,
+  onVolumeChange,
+  onToggleMute,
 }) => {
   // Listen for Escape key to dismiss drawer
   useEffect(() => {
@@ -241,6 +250,21 @@ export const PlayerQueueDrawer: React.FC<PlayerQueueDrawerProps> = ({
             })
           )}
         </div>
+
+        {/* Volume Control Bar */}
+        {typeof volume === 'number' && onVolumeChange && onToggleMute ? (
+          <div className="flex items-center justify-between px-5 py-3 bg-white/[0.02] border-t border-white/[0.08] shrink-0">
+            <span className="text-xs font-medium text-neutral-400 select-none">음량</span>
+            <VolumeSlider
+              volume={volume}
+              isMuted={isMuted}
+              onVolumeChange={onVolumeChange}
+              onToggleMute={onToggleMute}
+              className="flex-1 max-w-[220px] justify-end"
+              sliderClassName="flex-1 min-w-[90px]"
+            />
+          </div>
+        ) : null}
       </aside>
     </>
   );
