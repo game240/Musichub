@@ -1,10 +1,8 @@
 # AGENTS.md
 
-## ZEUS mandatory rules
+## Mandatory rules
 
-This project is managed by ZEUS (the zeus pi package).
-
-- Do not push to the remote without being asked
+- Do not perform git commit, merge, or push without explicit permission or direct request (always require approval and propose the commit message before committing)
 - Do not make a release — no version bump, tag, or merge into `main` — unless explicitly asked
 - Verify before claiming completion: run the relevant commands and check the actual output
 - Do not use Chinese or Japanese unless the user explicitly requests
@@ -23,11 +21,17 @@ The `frontend/src/components/` tree is two trees in one directory:
 
 ## Git workflow
 
+- Only commit, merge, or push when explicitly permitted or requested by the user
+- Always write and propose the commit message for review before committing
 - `main` - default branch; only verified releasable commits
 - `dev` - primary development branch
 - `feat/*` - feature branches cut from `dev`, merged back with `--no-ff`
 - `release/*` - cut from `dev` to prepare a release; lands in `main` as a squash merge
-- Commit messages: `type: subject` format (e.g. `docs: update guide`) — short imperative subject, no scope parentheses ([FE], [BE] can be used if necessary), no emoji, no non-ASCII characters
+- Commit message convention:
+  - Format: `<type>: <subject>` in English (e.g. `feat: add audio player controls`, `fix: resolve token expiry issue`)
+  - Common types: `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `test:`, `chore:`
+  - Do NOT include domain or layer prefixes like `[FE]`, `[BE]`, or scope parentheses (e.g. `feat(auth):`)
+  - Use short imperative sentences in English, no emojis, no non-ASCII characters, no trailing period
 
 ## Docs
 
