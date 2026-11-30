@@ -88,6 +88,19 @@ class GlobalExceptionHandler {
         )
     }
 
+    @ExceptionHandler(RateLimitExceededException::class)
+    fun handleRateLimitExceeded(e: RateLimitExceededException): ResponseEntity<ErrorResponse> {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header("Retry-After", e.retryAfterSeconds.toString())
+            .body(
+                ErrorResponse(
+                    status = HttpStatus.TOO_MANY_REQUESTS.value(),
+                    error = "Too Many Requests",
+                    message = e.message
+                )
+            )
+    }
+
     @ExceptionHandler(Exception::class)
     fun handleGeneralException(e: Exception): ResponseEntity<ErrorResponse> {
         logger.error("처리되지 않은 서버 내부 에러: {}", e.message, e)

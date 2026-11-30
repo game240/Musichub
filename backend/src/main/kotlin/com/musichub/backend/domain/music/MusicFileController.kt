@@ -1,5 +1,7 @@
 package com.musichub.backend.domain.music
 
+import com.musichub.backend.global.exception.RateLimitExceededException
+import com.musichub.backend.global.ratelimit.RateLimiterService
 import com.musichub.backend.global.security.UserPrincipal
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
@@ -16,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.server.ResponseStatusException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import java.time.Instant
 
 data class BatchDownloadTicketRequest(
@@ -100,8 +103,21 @@ data class MusicFileDto(
 @RequestMapping("/api/music-files")
 class MusicFileController(
     private val musicFileService: MusicFileService,
-    private val batchDownloadTicketManager: BatchDownloadTicketManager
+    private val batchDownloadTicketManager: BatchDownloadTicketManager,
+    private val rateLimiterService: RateLimiterService,
+    private val recentlyPlayedService: RecentlyPlayedService
 ) {
+
+    private fun checkPresignedRateLimit(userId: Long) {
+        val allowed = rateLimiterService.tryAcquire(
+            key = "ratelimit:presigned:$userId",
+            maxRequests = 120,
+            window = Duration.ofMinutes(1)
+        )
+        if (!allowed) {
+            throw RateLimitExceededException("요청 횟수 제한(분당 120회)을 초과했습니다. 잠시 후 다시 시도해 주세요.")
+        }
+    }
 
     @PostMapping("/upload/init")
     fun initDirectUpload(
@@ -162,6 +178,7 @@ class MusicFileController(
         @AuthenticationPrincipal user: UserPrincipal,
         @PathVariable id: Long
     ): ResponseEntity<PlayUrlResult> {
+        checkPresignedRateLimit(user.id)
         val result = musicFileService.getStreamingUrl(user.id, id)
         return ResponseEntity.ok(result)
     }
@@ -171,6 +188,7 @@ class MusicFileController(
         @AuthenticationPrincipal user: UserPrincipal,
         @PathVariable id: Long
     ): ResponseEntity<DownloadUrlResult> {
+        checkPresignedRateLimit(user.id)
         val result = musicFileService.getDownloadUrl(user.id, id)
         return ResponseEntity.ok(result)
     }
@@ -209,6 +227,24 @@ class MusicFileController(
     ): ResponseEntity<Map<String, String?>> {
         val artworkUrl = musicFileService.getArtworkUrl(user.id, id)
         return ResponseEntity.ok(mapOf("artworkUrl" to artworkUrl))
+    }
+
+    @PostMapping("/{id}/played")
+    fun recordTrackPlayed(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @PathVariable id: Long
+    ): ResponseEntity<Void> {
+        recentlyPlayedService.recordPlay(user.id, id)
+        return ResponseEntity.ok().build()
+    }
+
+    @GetMapping("/recently-played")
+    fun getRecentlyPlayed(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @RequestParam(defaultValue = "20") limit: Int
+    ): ResponseEntity<List<MusicFileDto>> {
+        val result = recentlyPlayedService.getRecentlyPlayed(user.id, limit)
+        return ResponseEntity.ok(result)
     }
 
     @DeleteMapping("/{id}")

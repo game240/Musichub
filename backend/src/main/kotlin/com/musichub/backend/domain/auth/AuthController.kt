@@ -128,9 +128,11 @@ class AuthController(
     @PostMapping("/logout")
     fun logout(
         @CookieValue(name = "refresh_token", required = false) refreshToken: String?,
+        @RequestHeader(value = "Authorization", required = false) authHeader: String?,
         response: HttpServletResponse
     ): ResponseEntity<Void> {
-        authService.logout(refreshToken)
+        val accessToken = authHeader?.takeIf { it.startsWith("Bearer ") }?.substring(7)
+        authService.logout(refreshToken, accessToken)
         setRefreshTokenCookie(response, "", Duration.ZERO)
         return ResponseEntity.ok().build()
     }

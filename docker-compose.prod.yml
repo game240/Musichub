@@ -17,6 +17,21 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: musichub-redis
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - musichub-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/musichub-backend:latest
     container_name: musichub-backend
@@ -25,6 +40,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-musichub}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
       R2_ENDPOINT: ${R2_ENDPOINT:-https://d8c2506a033faf855121461b74bcb67f.r2.cloudflarestorage.com}
       R2_BUCKET: ${R2_BUCKET:-music}
       R2_ACCESS_KEY: ${R2_ACCESS_KEY}
@@ -37,6 +54,8 @@ services:
       SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - musichub-network
@@ -54,6 +73,7 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
 
 networks:
   musichub-network:

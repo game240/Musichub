@@ -1,5 +1,7 @@
 package com.musichub.backend.domain.auth
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.musichub.backend.domain.user.AuthProvider
 import com.musichub.backend.domain.user.User
 import com.musichub.backend.domain.user.UserRole
@@ -8,6 +10,8 @@ import com.musichub.backend.domain.user.UserIdentityRepository
 import com.musichub.backend.domain.user.UserRepository
 import com.musichub.backend.global.mail.EmailService
 import com.musichub.backend.global.security.JwtProvider
+import com.musichub.backend.global.security.TokenBlacklistService
+import io.jsonwebtoken.Claims
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -18,7 +22,12 @@ import org.mockito.BDDMockito.then
 import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.ValueOperations
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import java.time.Duration
+import java.util.Date
 import java.util.Optional
 
 class AuthServiceTest {
@@ -30,6 +39,11 @@ class AuthServiceTest {
     private lateinit var passwordEncoder: BCryptPasswordEncoder
     private lateinit var signupVerificationManager: SignupVerificationManager
     private lateinit var emailService: EmailService
+    private lateinit var stringRedisTemplate: StringRedisTemplate
+    @Suppress("UNCHECKED_CAST")
+    private lateinit var valueOps: ValueOperations<String, String>
+    private lateinit var tokenBlacklistService: TokenBlacklistService
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
     private lateinit var authService: AuthService
 
     private fun anyUser(): User {
@@ -63,6 +77,11 @@ class AuthServiceTest {
         given(jwtProvider.accessTokenValidityMs).willReturn(900000L)
         given(jwtProvider.refreshTokenValidityMs).willReturn(604800000L)
 
+        stringRedisTemplate = mock(StringRedisTemplate::class.java)
+        valueOps = mock(ValueOperations::class.java) as ValueOperations<String, String>
+        given(stringRedisTemplate.opsForValue()).willReturn(valueOps)
+        tokenBlacklistService = mock(TokenBlacklistService::class.java)
+
         authService = AuthService(
             userRepository = userRepository,
             userIdentityRepository = userIdentityRepository,
@@ -71,6 +90,9 @@ class AuthServiceTest {
             passwordEncoder = passwordEncoder,
             signupVerificationManager = signupVerificationManager,
             emailService = emailService,
+            stringRedisTemplate = stringRedisTemplate,
+            objectMapper = objectMapper,
+            tokenBlacklistService = tokenBlacklistService,
             googleClientId = "dummy-client-id"
         )
     }
@@ -302,5 +324,44 @@ class AuthServiceTest {
         assertNotNull(result)
         assertEquals(UserRole.ADMIN, result.user.role)
         assertTrue(result.user.isAdmin())
+    }
+
+    @Test
+    fun `refresh rotates token from redis cache and returns new tokens`() {
+        val user = User(
+            id = 10L,
+            authProvider = AuthProvider.LOCAL,
+            providerId = "user@test.com",
+            email = "user@test.com",
+            displayName = "테스터"
+        )
+        val tokenData = RefreshTokenData(userId = 10L, deviceInfo = "Chrome")
+        val json = objectMapper.writeValueAsString(tokenData)
+
+        given(valueOps.get("auth:refresh:mock-token-hash")).willReturn(json)
+        given(userRepository.findById(10L)).willReturn(Optional.of(user))
+        given(refreshTokenRepository.findByTokenHash("mock-token-hash")).willReturn(Optional.empty())
+
+        val result = authService.refresh("mock-refresh-token", "Chrome")
+
+        assertNotNull(result)
+        assertEquals("mock-access-token", result.accessToken)
+        assertEquals("mock-refresh-token", result.refreshToken)
+        verify(stringRedisTemplate).delete("auth:refresh:mock-token-hash")
+    }
+
+    @Test
+    fun `logout deletes refresh token from redis and blacklists access token`() {
+        val mockClaims = mock(Claims::class.java)
+        val expirationDate = Date(System.currentTimeMillis() + 600000L) // 10 minutes left
+        given(mockClaims.expiration).willReturn(expirationDate)
+        given(jwtProvider.parseClaims("mock-access-token")).willReturn(mockClaims)
+
+        authService.logout("mock-refresh-token", "mock-access-token")
+
+        verify(stringRedisTemplate).delete("auth:refresh:mock-token-hash")
+        val captor = org.mockito.ArgumentCaptor.forClass(Duration::class.java)
+        verify(tokenBlacklistService).blacklistToken(eq("mock-access-token"), captor.capture())
+        assertTrue(captor.value.toMillis() > 0)
     }
 }

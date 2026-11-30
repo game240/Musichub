@@ -364,6 +364,7 @@ if (typeof window !== 'undefined' && 'audioSession' in navigator) {
 }
 
 let hasPrefetchedForCurrentTrack = false;
+let hasRecordedPlayForCurrentTrack = false;
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
   const prefetchNextTrack = () => prefetchNextTrackFromState(get());
@@ -434,6 +435,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (dur > 0 && dur - currentPos <= 15) {
         prefetchNextTrack();
       }
+
+      // 3. Record recently played when track has been actively listened to for at least 15s (or 50% if short track)
+      if (!hasRecordedPlayForCurrentTrack) {
+        const playThreshold = dur > 0 && dur < 30 ? dur * 0.5 : 15;
+        if (currentPos >= playThreshold) {
+          hasRecordedPlayForCurrentTrack = true;
+          const { currentTrack } = get();
+          if (currentTrack) {
+            musicApi.recordPlayed(currentTrack.id).catch(() => {});
+          }
+        }
+      }
     }
   });
 
@@ -487,6 +500,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   });
 
   audioElement.addEventListener('ended', () => {
+    if (!hasRecordedPlayForCurrentTrack) {
+      hasRecordedPlayForCurrentTrack = true;
+      const { currentTrack } = get();
+      if (currentTrack) {
+        musicApi.recordPlayed(currentTrack.id).catch(() => {});
+      }
+    }
     const { repeatMode, playNext } = get();
     if (repeatMode === 'ONE') {
       audioElement.currentTime = 0;
@@ -600,6 +620,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       hasPrefetchedForCurrentTrack = false;
+      hasRecordedPlayForCurrentTrack = false;
 
       set({
         currentTrack: track,

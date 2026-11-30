@@ -11,7 +11,8 @@ import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
 class JwtAuthFilter(
-    private val jwtProvider: JwtProvider
+    private val jwtProvider: JwtProvider,
+    private val tokenBlacklistService: TokenBlacklistService
 ) : OncePerRequestFilter() {
 
     override fun doFilterInternal(
@@ -22,20 +23,22 @@ class JwtAuthFilter(
         val authHeader = request.getHeader("Authorization")
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             val token = authHeader.substring(7)
-            val claims = jwtProvider.parseClaims(token)
-            if (claims != null) {
-                val userId = claims.subject.toLong()
-                val email = claims.get("email", String::class.java)
-                val roleStr = claims.get("role", String::class.java)
-                val role = roleStr?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
-                val principal = UserPrincipal(userId, email, role)
+            if (!tokenBlacklistService.isBlacklisted(token)) {
+                val claims = jwtProvider.parseClaims(token)
+                if (claims != null) {
+                    val userId = claims.subject.toLong()
+                    val email = claims.get("email", String::class.java)
+                    val roleStr = claims.get("role", String::class.java)
+                    val role = roleStr?.let { runCatching { UserRole.valueOf(it) }.getOrNull() }
+                    val principal = UserPrincipal(userId, email, role)
 
-                val authentication = UsernamePasswordAuthenticationToken(
-                    principal,
-                    null,
-                    principal.authorities
-                )
-                SecurityContextHolder.getContext().authentication = authentication
+                    val authentication = UsernamePasswordAuthenticationToken(
+                        principal,
+                        null,
+                        principal.authorities
+                    )
+                    SecurityContextHolder.getContext().authentication = authentication
+                }
             }
         }
 
