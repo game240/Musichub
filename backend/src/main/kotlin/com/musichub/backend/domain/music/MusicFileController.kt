@@ -104,7 +104,8 @@ data class MusicFileDto(
 class MusicFileController(
     private val musicFileService: MusicFileService,
     private val batchDownloadTicketManager: BatchDownloadTicketManager,
-    private val rateLimiterService: RateLimiterService
+    private val rateLimiterService: RateLimiterService,
+    private val recentlyPlayedService: RecentlyPlayedService
 ) {
 
     private fun checkPresignedRateLimit(userId: Long) {
@@ -226,6 +227,24 @@ class MusicFileController(
     ): ResponseEntity<Map<String, String?>> {
         val artworkUrl = musicFileService.getArtworkUrl(user.id, id)
         return ResponseEntity.ok(mapOf("artworkUrl" to artworkUrl))
+    }
+
+    @PostMapping("/{id}/played")
+    fun recordTrackPlayed(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @PathVariable id: Long
+    ): ResponseEntity<Void> {
+        recentlyPlayedService.recordPlay(user.id, id)
+        return ResponseEntity.ok().build()
+    }
+
+    @GetMapping("/recently-played")
+    fun getRecentlyPlayed(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @RequestParam(defaultValue = "20") limit: Int
+    ): ResponseEntity<List<MusicFileDto>> {
+        val result = recentlyPlayedService.getRecentlyPlayed(user.id, limit)
+        return ResponseEntity.ok(result)
     }
 
     @DeleteMapping("/{id}")
