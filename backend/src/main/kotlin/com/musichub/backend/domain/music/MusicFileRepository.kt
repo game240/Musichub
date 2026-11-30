@@ -21,6 +21,11 @@ interface MusicFileRepository : JpaRepository<MusicFile, Long> {
         pageable: Pageable
     ): Page<MusicFile>
 
+    fun findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
+        userId: Long,
+        status: MusicFileStatus?
+    ): List<MusicFile>
+
     @Query(
         value = """
             SELECT * FROM music_file

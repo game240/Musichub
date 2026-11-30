@@ -134,6 +134,17 @@ export const musicApi = {
     );
     return response.data;
   },
+
+  async recordPlayed(id: number): Promise<void> {
+    await apiClient.post(`/music-files/${id}/played`);
+  },
+
+  async getRecentlyPlayed(limit = 20): Promise<MusicFileDto[]> {
+    const response = await apiClient.get<MusicFileDto[]>('/music-files/recently-played', {
+      params: { limit },
+    });
+    return response.data;
+  },
 };
 
 export interface MetadataSuggestionsDto {
