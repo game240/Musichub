@@ -18,10 +18,12 @@ import { TermsOfServicePage } from './components/pages/legal/TermsOfServicePage'
 import { AdminUsersPage } from './components/pages/admin/users/AdminUsersPage';
 import { ExtractionPage } from './components/pages/extraction/ExtractionPage';
 import { LandingPage } from './components/pages/landing/LandingPage';
+import { PlaylistDetailPage } from './components/pages/playlists/detail/PlaylistDetailPage';
 
 type AppRoute =
   | 'home'
   | 'library'
+  | 'playlist-detail'
   | 'privacy'
   | 'terms'
   | 'admin-users'
@@ -29,6 +31,13 @@ type AppRoute =
   | 'about'
   | 'login'
   | null;
+
+const getPlaylistIdFromPath = (): number | null => {
+  const match = window.location.pathname.toLowerCase().match(/^\/playlists\/(\d+)\/?$/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
 
 const getRouteFromPath = (): AppRoute => {
   const path = window.location.pathname.toLowerCase();
@@ -39,6 +48,7 @@ const getRouteFromPath = (): AppRoute => {
   if (path === '/about') return 'about';
   if (path === '/login') return 'login';
   if (path === '/library' || path === '/tracks') return 'library';
+  if (/^\/playlists\/\d+\/?$/.test(path)) return 'playlist-detail';
   if (path === '/' || path === '') return 'home';
   return null;
 };
@@ -60,6 +70,9 @@ const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading, checkAuthSession, logout } = useAuthStore();
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(getRouteFromPath);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<number | null>(
+    getPlaylistIdFromPath,
+  );
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
 
   useEffect(() => {
@@ -69,6 +82,7 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const handlePopState = () => {
       setCurrentRoute(getRouteFromPath());
+      setSelectedPlaylistId(getPlaylistIdFromPath());
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -135,6 +149,15 @@ const AppContent: React.FC = () => {
       window.history.pushState({}, '', '/library');
     }
     setCurrentRoute('library');
+  };
+
+  const navigateToPlaylist = (playlistId: number) => {
+    const targetUrl = `/playlists/${playlistId}`;
+    if (window.location.pathname !== targetUrl) {
+      window.history.pushState({}, '', targetUrl);
+    }
+    setSelectedPlaylistId(playlistId);
+    setCurrentRoute('playlist-detail');
   };
 
   const navigateToAdmin = () => {
@@ -296,9 +319,12 @@ const AppContent: React.FC = () => {
       <AppLayout sidebar={sidebar} headerRight={headerRight} bottomBar={<GlobalPlayer />}>
         {currentRoute === 'library' ? (
           <LibraryPage onNavigateExtraction={navigateToExtraction} />
+        ) : currentRoute === 'playlist-detail' && selectedPlaylistId !== null ? (
+          <PlaylistDetailPage playlistId={selectedPlaylistId} onBack={navigateToHome} />
         ) : (
           <HomePage
             onNavigateLibrary={navigateToLibrary}
+            onNavigatePlaylist={navigateToPlaylist}
             onNavigateExtraction={navigateToExtraction}
           />
         )}

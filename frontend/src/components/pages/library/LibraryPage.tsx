@@ -17,6 +17,7 @@ import { EditMetadataModal } from '../../organisms/EditMetadataModal';
 import { BatchActionBar } from './track/BatchActionBar';
 import { BatchEditMetadataModal } from '../../organisms/BatchEditMetadataModal';
 import { ConfirmDialog } from '../../organisms/ConfirmDialog';
+import { AddToPlaylistModal } from '../playlists/AddToPlaylistModal';
 import { triggerBrowserDownload } from '../../../utils/downloadFile';
 import { downloadTracksBatch } from '../../../utils/downloadBatch';
 import { toast } from '../../../stores/toastStore';
@@ -48,6 +49,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
   const [isBatchEditModalOpen, setIsBatchEditModalOpen] = useState(false);
+  const [tracksForPlaylistModal, setTracksForPlaylistModal] = useState<MusicFileDto[] | null>(null);
 
   // Fetch track list
   const {
@@ -165,6 +167,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
       }
       queryClient.invalidateQueries({ queryKey: ['music-files'] });
       queryClient.invalidateQueries({ queryKey: ['recently-played'] });
+      queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      queryClient.invalidateQueries({ queryKey: ['playlist'] });
       setTrackToDelete(null);
     },
   });
@@ -181,6 +185,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   const handleEditSuccess = (updatedTrack: MusicFileDto) => {
     queryClient.invalidateQueries({ queryKey: ['music-files'] });
     queryClient.invalidateQueries({ queryKey: ['recently-played'] });
+    queryClient.invalidateQueries({ queryKey: ['playlists'] });
+    queryClient.invalidateQueries({ queryKey: ['playlist'] });
     updateTrackInfo(updatedTrack);
   };
 
@@ -231,26 +237,16 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   };
 
   const handleAddToQueue = (track: MusicFileDto) => {
-    const { added } = addToQueue(track);
-    if (!added) {
-      toast.info('이미 재생목록에 있는 곡입니다.');
-    } else {
-      toast.success('재생목록에 추가했습니다.');
-    }
+    addToQueue(track);
+    toast.success('재생목록에 추가했습니다.');
   };
 
   const handleBatchAddToQueue = () => {
     if (selectedTracks.length === 0) return;
-    const { addedCount, duplicateCount } = addTracksToQueue(selectedTracks);
+    const { addedCount } = addTracksToQueue(selectedTracks);
     clearSelection();
 
-    if (addedCount === 0 && duplicateCount > 0) {
-      toast.info('선택한 곡이 모두 이미 재생목록에 있습니다.');
-    } else if (duplicateCount > 0) {
-      toast.info(
-        `이미 있는 ${duplicateCount}곡을 제외하고 ${addedCount}곡을 재생목록에 추가했습니다.`,
-      );
-    } else if (addedCount > 0) {
+    if (addedCount > 0) {
       toast.success(`${addedCount}곡을 재생목록에 추가했습니다.`);
     }
   };
@@ -264,6 +260,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
       updateStorageUsage(-deletedBytes);
       queryClient.invalidateQueries({ queryKey: ['music-files'] });
       queryClient.invalidateQueries({ queryKey: ['recently-played'] });
+      queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      queryClient.invalidateQueries({ queryKey: ['playlist'] });
       clearSelection();
       setIsBatchDeleteModalOpen(false);
     } catch (err) {
@@ -274,39 +272,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   };
 
   return (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      {/* Library Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-2 border-b border-white/[0.06]">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-[#5e6ad2]/15 text-[#5e6ad2] border border-[#5e6ad2]/30">
-              <Music className="w-4 h-4" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              전체 음원 보관함
-            </h1>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white/[0.08] text-neutral-300">
-              {isLoading ? '...' : `${tracks.length}곡`}
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-neutral-400 mt-1">
-            소장 중인 모든 음원 파일을 검색하고 일괄 편집 및 관리합니다.
-          </p>
-        </div>
-
-        {/* Action Button: Upload */}
-        <div className="flex items-center gap-2 self-stretch sm:self-auto">
-          <Button
-            variant="primary"
-            onClick={() => setIsUploadModalOpen(true)}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 shadow-lg shadow-[#5e6ad2]/20"
-          >
-            <UploadCloud className="w-4 h-4" />
-            <span>음원 업로드</span>
-          </Button>
-        </div>
-      </div>
-
+    <div className="flex flex-col gap-5 animate-fade-in">
       {/* Action Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-1">
@@ -331,7 +297,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           </Tooltip>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 justify-between sm:justify-end shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 justify-between sm:justify-end shrink-0 flex-wrap">
           <span className="text-xs text-neutral-400 border border-white/10 bg-white/[0.03] px-2.5 py-1.5 rounded-md flex items-center gap-1.5">
             <Music className="w-3.5 h-3.5 text-[#5e6ad2]" />
             {isLoading ? (
@@ -341,17 +307,29 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
             )}
           </span>
 
-          {/* YouTube Extraction Button for ADMIN / DOWNLOADER */}
-          {(user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') && onNavigateExtraction ? (
+          <div className="flex items-center gap-2">
+            {/* YouTube Extraction Button for ADMIN / DOWNLOADER */}
+            {(user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') && onNavigateExtraction ? (
+              <Button
+                variant="secondary"
+                onClick={onNavigateExtraction}
+                className="flex items-center gap-1.5 border-white/[0.1] hover:border-red-500/30 hover:bg-red-500/10 text-neutral-200 hover:text-white"
+              >
+                <YoutubeIcon className="w-4 h-4 text-red-500" />
+                <span>YouTube 추출</span>
+              </Button>
+            ) : null}
+
+            {/* Action Button: Upload */}
             <Button
-              variant="secondary"
-              onClick={onNavigateExtraction}
-              className="flex items-center gap-1.5 border-white/[0.1] hover:border-red-500/30 hover:bg-red-500/10 text-neutral-200 hover:text-white"
+              variant="primary"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="flex items-center justify-center gap-2 shadow-lg shadow-[#5e6ad2]/20"
             >
-              <YoutubeIcon className="w-4 h-4 text-red-500" />
-              <span>YouTube 추출</span>
+              <UploadCloud className="w-4 h-4" />
+              <span>음원 업로드</span>
             </Button>
-          ) : null}
+          </div>
         </div>
       </div>
 
@@ -368,6 +346,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           isSelectionMode={isSelectionMode}
           onPlay={handlePlay}
           onAddToQueue={handleAddToQueue}
+          onAddToPlaylist={(track) => setTracksForPlaylistModal([track])}
           onEdit={setEditingTrack}
           onDelete={setTrackToDelete}
           onDownload={handleDownload}
@@ -388,6 +367,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
         downloadProgressText={batchDownloadProgress}
         onDownload={handleBatchDownload}
         onAddToQueue={handleBatchAddToQueue}
+        onAddToPlaylist={() => {
+          if (selectedTracks.length > 0) {
+            setTracksForPlaylistModal(selectedTracks);
+          }
+        }}
         onEditMetadata={() => {
           setIsBatchEditModalOpen(true);
         }}
@@ -443,6 +427,18 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
         }" 음원을 보관함에서 삭제하시겠습니까? 클라우드 저장소에서도 즉시 영구 삭제되며 복구할 수 없습니다.`}
         confirmLabel="삭제하기"
         isLoading={deleteMutation.isPending}
+      />
+
+      {/* Add to Playlist Modal */}
+      <AddToPlaylistModal
+        isOpen={tracksForPlaylistModal !== null}
+        onClose={() => {
+          setTracksForPlaylistModal(null);
+          if (isSelectionMode) {
+            clearSelection();
+          }
+        }}
+        tracks={tracksForPlaylistModal ?? []}
       />
 
       {/* Batch Delete Confirmation Dialog */}

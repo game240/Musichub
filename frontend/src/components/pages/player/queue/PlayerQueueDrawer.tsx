@@ -13,6 +13,7 @@ export interface PlayerQueueDrawerProps {
   queue: MusicFileDto[];
   isShuffle?: boolean;
   currentTrackId?: number;
+  queueIndex?: number;
   onPlayTrack: (track: MusicFileDto, index?: number) => void;
   onRemoveTrack: (index: number) => void;
   onClearQueue: () => void;
@@ -30,6 +31,7 @@ export const PlayerQueueDrawer: React.FC<PlayerQueueDrawerProps> = ({
   queue,
   isShuffle = false,
   currentTrackId,
+  queueIndex,
   onPlayTrack,
   onRemoveTrack,
   onClearQueue,
@@ -164,7 +166,8 @@ export const PlayerQueueDrawer: React.FC<PlayerQueueDrawerProps> = ({
             </div>
           ) : (
             queue.map((track, idx) => {
-              const isPlayingThis = track.id === currentTrackId;
+              const isPlayingThis =
+                queueIndex !== undefined ? idx === queueIndex : track.id === currentTrackId;
               const itemKey = itemKeys[idx];
               const isBeingDragged = draggingIndex === idx;
               const isDropBefore = dropTarget?.index === idx && dropTarget?.position === 'before';

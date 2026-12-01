@@ -13,6 +13,7 @@ export interface TrackTableProps {
   isSelectionMode?: boolean;
   onPlay: (track: MusicFileDto) => void;
   onAddToQueue: (track: MusicFileDto) => void;
+  onAddToPlaylist?: (track: MusicFileDto) => void;
   onEdit: (track: MusicFileDto) => void;
   onDelete: (track: MusicFileDto) => void;
   onDownload: (track: MusicFileDto) => void;
@@ -34,6 +35,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   isSelectionMode = false,
   onPlay,
   onAddToQueue,
+  onAddToPlaylist,
   onEdit,
   onDelete,
   onDownload,
@@ -121,7 +123,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
             <th className="py-2.5 px-4 hidden md:table-cell">앨범</th>
             <th className="py-2.5 px-4 hidden sm:table-cell">재생 시간</th>
             <th className="py-2.5 px-4 hidden lg:table-cell">파일 크기</th>
-            <th className="py-2.5 px-3 sm:px-4 text-center sm:text-right w-14 sm:w-36" />
+            <th className="py-2.5 px-3 sm:px-4 text-center sm:text-right w-14 sm:w-44" />
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.04]">
@@ -137,6 +139,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
               isSelectionMode={isSelectionMode}
               onPlay={onPlay}
               onAddToQueue={onAddToQueue}
+              onAddToPlaylist={onAddToPlaylist}
               onEdit={onEdit}
               onDelete={onDelete}
               onDownload={onDownload}

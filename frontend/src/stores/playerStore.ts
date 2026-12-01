@@ -7,10 +7,18 @@ import { playbackApi } from '../api/playbackApi';
 
 export type RepeatMode = 'OFF' | 'ALL' | 'ONE';
 
+export interface PlaybackContext {
+  type: 'playlist';
+  playlistId: number;
+}
+
 export interface PlayTrackOptions {
   playlist?: MusicFileDto[];
+  playlistItemIds?: number[];
+  context?: PlaybackContext | null;
   targetIndex?: number;
   preserveShuffle?: boolean;
+  shuffle?: boolean;
 }
 
 export interface AddToQueueResult {
@@ -27,6 +35,9 @@ interface PlayerState {
   streamUrl: string | null;
   queue: MusicFileDto[];
   shuffledQueue: MusicFileDto[];
+  queueSlotIds: (number | null)[];
+  shuffledSlotIds: (number | null)[];
+  playbackContext: PlaybackContext | null;
   queueIndex: number;
   isPlaying: boolean;
   isLoading: boolean;
@@ -551,6 +562,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     streamUrl: null,
     queue: [],
     shuffledQueue: [],
+    queueSlotIds: [],
+    shuffledSlotIds: [],
+    playbackContext: null,
     queueIndex: -1,
     isPlaying: false,
     isLoading: false,
@@ -569,56 +583,75 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const state = get();
       let playlist: MusicFileDto[] | undefined;
+      let playlistItemIds: number[] | undefined;
+      let context: PlaybackContext | null | undefined;
       let targetIndex: number | undefined;
       let preserveShuffle = false;
+      let shuffleOption: boolean | undefined;
 
       if (Array.isArray(playlistOrOptions)) {
         playlist = playlistOrOptions;
       } else if (playlistOrOptions) {
         playlist = playlistOrOptions.playlist;
+        playlistItemIds = playlistOrOptions.playlistItemIds;
+        context = playlistOrOptions.context;
         targetIndex = playlistOrOptions.targetIndex;
         preserveShuffle = playlistOrOptions.preserveShuffle ?? false;
+        shuffleOption = playlistOrOptions.shuffle;
       }
 
       let updatedQueue = state.queue;
       let updatedShuffledQueue = state.shuffledQueue;
+      let updatedQueueSlotIds = state.queueSlotIds;
+      let updatedShuffledSlotIds = state.shuffledSlotIds;
+      let updatedContext = state.playbackContext;
+      const nextIsShuffle = shuffleOption !== undefined ? shuffleOption : state.isShuffle;
       let newIndex = targetIndex ?? -1;
 
       const isNewPlaylist = Boolean(playlist && playlist.length > 0);
 
       if (isNewPlaylist && playlist) {
-        const seenIds = new Set<number>();
-        const uniquePlaylist: MusicFileDto[] = [];
-        for (const t of playlist) {
-          if (!seenIds.has(t.id)) {
-            seenIds.add(t.id);
-            uniquePlaylist.push(t);
-          }
-        }
-        updatedQueue = uniquePlaylist;
+        updatedQueue = [...playlist];
+        updatedQueueSlotIds =
+          playlistItemIds && playlistItemIds.length === playlist.length
+            ? [...playlistItemIds]
+            : playlist.map(() => null);
+        updatedContext = context ?? null;
+
         if (newIndex === -1) {
           const idx = updatedQueue.findIndex((t) => t.id === track.id);
           newIndex = idx !== -1 ? idx : 0;
+        } else {
+          newIndex = Math.min(Math.max(0, newIndex), updatedQueue.length - 1);
         }
 
-        if (state.isShuffle) {
-          const others = updatedQueue.filter((t) => t.id !== track.id);
-          updatedShuffledQueue = [track, ...fisherYatesShuffle(others)];
+        if (nextIsShuffle) {
+          const otherIndices = updatedQueue.map((_, idx) => idx).filter((idx) => idx !== newIndex);
+          const shuffledIndices = [newIndex, ...fisherYatesShuffle(otherIndices)];
+          updatedShuffledQueue = shuffledIndices.map((idx) => updatedQueue[idx]);
+          updatedShuffledSlotIds = shuffledIndices.map((idx) => updatedQueueSlotIds[idx] ?? null);
           newIndex = 0;
         } else {
           updatedShuffledQueue = [];
+          updatedShuffledSlotIds = [];
         }
       } else {
         // 기존 대기열에서 재생 (playNext, playPrev, 또는 대기열 내 트랙 선택)
-        if (state.isShuffle) {
+        if (nextIsShuffle) {
           if (!preserveShuffle) {
             // 셔플 모드에서 큐에 없는 외부 곡을 재생하거나 새 컨텍스트일 때만 재셔플
-            const existsInQueue = updatedQueue.some((t) => t.id === track.id);
-            if (!existsInQueue) {
+            let targetIdx = updatedQueue.findIndex((t) => t.id === track.id);
+            if (targetIdx === -1) {
               updatedQueue = [...updatedQueue, track];
+              updatedQueueSlotIds = [...updatedQueueSlotIds, null];
+              targetIdx = updatedQueue.length - 1;
             }
-            const others = updatedQueue.filter((t) => t.id !== track.id);
-            updatedShuffledQueue = [track, ...fisherYatesShuffle(others)];
+            const otherIndices = updatedQueue
+              .map((_, idx) => idx)
+              .filter((idx) => idx !== targetIdx);
+            const shuffledIndices = [targetIdx, ...fisherYatesShuffle(otherIndices)];
+            updatedShuffledQueue = shuffledIndices.map((idx) => updatedQueue[idx]);
+            updatedShuffledSlotIds = shuffledIndices.map((idx) => updatedQueueSlotIds[idx] ?? null);
             newIndex = 0;
           } else {
             // preserveShuffle === true (playNext / playPrev 등 기존 셔플 순서 유지)
@@ -635,6 +668,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               newIndex = foundIdx;
             } else {
               updatedQueue = [...updatedQueue, track];
+              updatedQueueSlotIds = [...updatedQueueSlotIds, null];
               newIndex = updatedQueue.length - 1;
             }
           }
@@ -648,7 +682,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         currentTrack: track,
         queue: updatedQueue,
         shuffledQueue: updatedShuffledQueue,
+        queueSlotIds: updatedQueueSlotIds,
+        shuffledSlotIds: updatedShuffledSlotIds,
+        playbackContext: updatedContext,
         queueIndex: newIndex,
+        isShuffle: nextIsShuffle,
         isLoading: true,
         currentTime: 0,
       });
@@ -813,25 +851,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
-      const seenQueueIds = new Set<number>();
-      const dedupedQueue = state.queue.filter((t) => {
-        if (seenQueueIds.has(t.id)) return false;
-        seenQueueIds.add(t.id);
-        return true;
-      });
-
-      const seenShuffledIds = new Set<number>();
-      const dedupedShuffledQueue = state.shuffledQueue.filter((t) => {
-        if (seenShuffledIds.has(t.id)) return false;
-        seenShuffledIds.add(t.id);
-        return true;
-      });
-
       const posSeconds = state.currentPositionMs / 1000;
       set({
         currentTrack: state.currentTrack,
-        queue: dedupedQueue,
-        shuffledQueue: dedupedShuffledQueue,
+        queue: [...state.queue],
+        shuffledQueue: [...state.shuffledQueue],
+        queueSlotIds: state.queue.map(() => null),
+        shuffledSlotIds: state.shuffledQueue.map(() => null),
+        playbackContext: null,
         queueIndex: state.queueIndex,
         isShuffle: state.isShuffle,
         repeatMode: state.repeatMode,
@@ -882,28 +909,55 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     toggleShuffle: () => {
-      const { isShuffle, queue, currentTrack } = get();
+      const { isShuffle, queue, queueSlotIds, shuffledSlotIds, queueIndex, currentTrack } = get();
       const nextShuffle = !isShuffle;
 
       if (nextShuffle) {
         if (queue.length > 0 && currentTrack) {
-          const others = queue.filter((t) => t.id !== currentTrack.id);
-          const shuffled = [currentTrack, ...fisherYatesShuffle(others)];
-          set({
-            isShuffle: true,
-            shuffledQueue: shuffled,
-            queueIndex: 0,
-          });
+          const validCurrentIdx =
+            queueIndex >= 0 &&
+            queueIndex < queue.length &&
+            queue[queueIndex]?.id === currentTrack.id
+              ? queueIndex
+              : queue.findIndex((t) => t.id === currentTrack.id);
+          if (validCurrentIdx !== -1) {
+            const otherIndices = queue
+              .map((_, idx) => idx)
+              .filter((idx) => idx !== validCurrentIdx);
+            const shuffledIndices = [validCurrentIdx, ...fisherYatesShuffle(otherIndices)];
+            set({
+              isShuffle: true,
+              shuffledQueue: shuffledIndices.map((idx) => queue[idx]),
+              shuffledSlotIds: shuffledIndices.map((idx) => queueSlotIds[idx] ?? null),
+              queueIndex: 0,
+            });
+          } else {
+            const shuffledIndices = fisherYatesShuffle(queue.map((_, idx) => idx));
+            set({
+              isShuffle: true,
+              shuffledQueue: [currentTrack, ...shuffledIndices.map((idx) => queue[idx])],
+              shuffledSlotIds: [null, ...shuffledIndices.map((idx) => queueSlotIds[idx] ?? null)],
+              queueIndex: 0,
+            });
+          }
         } else {
+          const shuffledIndices = fisherYatesShuffle(queue.map((_, idx) => idx));
           set({
             isShuffle: true,
-            shuffledQueue: fisherYatesShuffle(queue),
+            shuffledQueue: shuffledIndices.map((idx) => queue[idx]),
+            shuffledSlotIds: shuffledIndices.map((idx) => queueSlotIds[idx] ?? null),
             queueIndex: 0,
           });
         }
       } else {
         let originalIdx = 0;
-        if (currentTrack) {
+        const activeSlotId = shuffledSlotIds[queueIndex];
+        if (activeSlotId != null) {
+          const slotIdx = queueSlotIds.indexOf(activeSlotId);
+          if (slotIdx !== -1) {
+            originalIdx = slotIdx;
+          }
+        } else if (currentTrack) {
           const found = queue.findIndex((t) => t.id === currentTrack.id);
           if (found !== -1) {
             originalIdx = found;
@@ -912,6 +966,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({
           isShuffle: false,
           shuffledQueue: [],
+          shuffledSlotIds: [],
           queueIndex: originalIdx,
         });
       }
@@ -977,71 +1032,86 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     addToQueue: (track: MusicFileDto): AddToQueueResult => {
-      let added = false;
       set((prev) => {
-        if (prev.queue.some((t) => t.id === track.id)) {
-          return prev;
-        }
-        added = true;
         const nextQueue = [...prev.queue, track];
+        const nextQueueSlotIds = [...prev.queueSlotIds, null];
         const nextShuffled = prev.isShuffle ? [...prev.shuffledQueue, track] : prev.shuffledQueue;
+        const nextShuffledSlotIds = prev.isShuffle
+          ? [...prev.shuffledSlotIds, null]
+          : prev.shuffledSlotIds;
         return {
           queue: nextQueue,
           shuffledQueue: nextShuffled,
+          queueSlotIds: nextQueueSlotIds,
+          shuffledSlotIds: nextShuffledSlotIds,
         };
       });
-      if (added) {
-        schedulePlaybackSync();
-        prefetchNextTrack();
-      }
-      return { added };
+      schedulePlaybackSync();
+      prefetchNextTrack();
+      return { added: true };
     },
 
     addTracksToQueue: (newTracks: MusicFileDto[]): AddTracksToQueueResult => {
       if (newTracks.length === 0) return { addedCount: 0, duplicateCount: 0 };
-      let addedCount = 0;
-      let duplicateCount = 0;
       set((prev) => {
-        const existingIds = new Set(prev.queue.map((t) => t.id));
-        const uniqueIncoming: MusicFileDto[] = [];
-        for (const t of newTracks) {
-          if (!existingIds.has(t.id)) {
-            existingIds.add(t.id);
-            uniqueIncoming.push(t);
-          } else {
-            duplicateCount++;
-          }
-        }
-        if (uniqueIncoming.length === 0) return prev;
-        addedCount = uniqueIncoming.length;
-        const nextQueue = [...prev.queue, ...uniqueIncoming];
+        const nullSlots = newTracks.map(() => null);
+        const nextQueue = [...prev.queue, ...newTracks];
+        const nextQueueSlotIds = [...prev.queueSlotIds, ...nullSlots];
         const nextShuffled = prev.isShuffle
-          ? [...prev.shuffledQueue, ...uniqueIncoming]
+          ? [...prev.shuffledQueue, ...newTracks]
           : prev.shuffledQueue;
+        const nextShuffledSlotIds = prev.isShuffle
+          ? [...prev.shuffledSlotIds, ...nullSlots]
+          : prev.shuffledSlotIds;
         return {
           queue: nextQueue,
           shuffledQueue: nextShuffled,
+          queueSlotIds: nextQueueSlotIds,
+          shuffledSlotIds: nextShuffledSlotIds,
         };
       });
-      if (addedCount > 0) {
-        schedulePlaybackSync();
-        prefetchNextTrack();
-      }
-      return { addedCount, duplicateCount };
+      schedulePlaybackSync();
+      prefetchNextTrack();
+      return { addedCount: newTracks.length, duplicateCount: 0 };
     },
 
     removeFromQueue: (index: number) => {
       set((prev) => {
-        const activeQueue =
-          prev.isShuffle && prev.shuffledQueue.length > 0 ? prev.shuffledQueue : prev.queue;
+        const isShuffleActive = prev.isShuffle && prev.shuffledQueue.length > 0;
+        const activeQueue = isShuffleActive ? prev.shuffledQueue : prev.queue;
         const trackToRemove = activeQueue[index];
         if (!trackToRemove) return prev;
 
-        const isCurrentPlaying = prev.currentTrack?.id === trackToRemove.id;
-        const nextQueue = prev.queue.filter((t) => t.id !== trackToRemove.id);
-        const nextShuffled = prev.shuffledQueue.filter((t) => t.id !== trackToRemove.id);
+        const isCurrentPlaying = index === prev.queueIndex;
 
-        const currentList = prev.isShuffle ? nextShuffled : nextQueue;
+        let nextQueue: MusicFileDto[];
+        let nextShuffled: MusicFileDto[];
+        let nextQueueSlotIds: (number | null)[];
+        let nextShuffledSlotIds: (number | null)[];
+
+        if (isShuffleActive) {
+          const removedSlotId = prev.shuffledSlotIds[index] ?? null;
+          nextShuffled = prev.shuffledQueue.filter((_, i) => i !== index);
+          nextShuffledSlotIds = prev.shuffledSlotIds.filter((_, i) => i !== index);
+
+          const removeQueueIdx =
+            removedSlotId != null
+              ? prev.queueSlotIds.indexOf(removedSlotId)
+              : prev.queue.findIndex((t) => t.id === trackToRemove.id);
+          nextQueue =
+            removeQueueIdx !== -1 ? prev.queue.filter((_, i) => i !== removeQueueIdx) : prev.queue;
+          nextQueueSlotIds =
+            removeQueueIdx !== -1
+              ? prev.queueSlotIds.filter((_, i) => i !== removeQueueIdx)
+              : prev.queueSlotIds;
+        } else {
+          nextQueue = prev.queue.filter((_, i) => i !== index);
+          nextQueueSlotIds = prev.queueSlotIds.filter((_, i) => i !== index);
+          nextShuffled = prev.shuffledQueue;
+          nextShuffledSlotIds = prev.shuffledSlotIds;
+        }
+
+        const currentList = isShuffleActive ? nextShuffled : nextQueue;
         let nextIdx = prev.queueIndex;
         if (index < prev.queueIndex) {
           nextIdx -= 1;
@@ -1059,6 +1129,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             streamUrl: null,
             queue: nextQueue,
             shuffledQueue: nextShuffled,
+            queueSlotIds: nextQueueSlotIds,
+            shuffledSlotIds: nextShuffledSlotIds,
             queueIndex: -1,
             isPlaying: false,
             isLoading: false,
@@ -1070,6 +1142,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return {
           queue: nextQueue,
           shuffledQueue: nextShuffled,
+          queueSlotIds: nextQueueSlotIds,
+          shuffledSlotIds: nextShuffledSlotIds,
           queueIndex: nextIdx,
         };
       });
@@ -1087,6 +1161,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         streamUrl: null,
         queue: [],
         shuffledQueue: [],
+        queueSlotIds: [],
+        shuffledSlotIds: [],
+        playbackContext: null,
         queueIndex: -1,
         isPlaying: false,
         isLoading: false,
@@ -1100,6 +1177,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set((prev) => {
         const isShuffleActive = prev.isShuffle && prev.shuffledQueue.length > 0;
         const activeList = isShuffleActive ? [...prev.shuffledQueue] : [...prev.queue];
+        const activeSlots = isShuffleActive ? [...prev.shuffledSlotIds] : [...prev.queueSlotIds];
         if (
           fromIndex < 0 ||
           fromIndex >= activeList.length ||
@@ -1113,23 +1191,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         const [movedItem] = activeList.splice(fromIndex, 1);
         activeList.splice(toIndex, 0, movedItem);
 
-        // Keep queueIndex synchronized with currentTrack
+        const [movedSlot] = activeSlots.splice(fromIndex, 1);
+        activeSlots.splice(toIndex, 0, movedSlot ?? null);
+
+        // Keep queueIndex synchronized with the moved slot (safe for duplicate track IDs)
         let nextQueueIndex = prev.queueIndex;
-        if (prev.currentTrack) {
-          const foundIdx = activeList.findIndex((t) => t.id === prev.currentTrack?.id);
-          if (foundIdx !== -1) {
-            nextQueueIndex = foundIdx;
-          }
+        if (prev.queueIndex === fromIndex) {
+          nextQueueIndex = toIndex;
+        } else if (fromIndex < prev.queueIndex && toIndex >= prev.queueIndex) {
+          nextQueueIndex = prev.queueIndex - 1;
+        } else if (fromIndex > prev.queueIndex && toIndex <= prev.queueIndex) {
+          nextQueueIndex = prev.queueIndex + 1;
         }
 
         if (isShuffleActive) {
           return {
             shuffledQueue: activeList,
+            shuffledSlotIds: activeSlots,
             queueIndex: nextQueueIndex,
           };
         } else {
           return {
             queue: activeList,
+            queueSlotIds: activeSlots,
             queueIndex: nextQueueIndex,
           };
         }

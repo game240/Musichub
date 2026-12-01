@@ -85,8 +85,8 @@ class PlaybackService(
             if (dbState != null) {
                 val migrated = PlaybackSessionData(
                     currentTrackId = dbState.currentTrackId,
-                    queueTrackIds = dbState.queueTrackIds.distinct(),
-                    shuffledTrackIds = dbState.shuffledTrackIds.distinct(),
+                    queueTrackIds = dbState.queueTrackIds,
+                    shuffledTrackIds = dbState.shuffledTrackIds,
                     queueIndex = dbState.queueIndex,
                     isShuffle = dbState.isShuffle,
                     repeatMode = dbState.repeatMode,
@@ -137,8 +137,8 @@ class PlaybackService(
         )
         val fileMap = musicFiles.associateBy { it.id }
 
-        val queueDtos = sessionData.queueTrackIds.distinct().mapNotNull { fileMap[it]?.let { file -> toDto(file) } }
-        val shuffledQueueDtos = sessionData.shuffledTrackIds.distinct().mapNotNull { fileMap[it]?.let { file -> toDto(file) } }
+        val queueDtos = sessionData.queueTrackIds.mapNotNull { fileMap[it]?.let { file -> toDto(file) } }
+        val shuffledQueueDtos = sessionData.shuffledTrackIds.mapNotNull { fileMap[it]?.let { file -> toDto(file) } }
         val currentTrackDto = sessionData.currentTrackId?.let { fileMap[it]?.let { file -> toDto(file) } }
 
         return PlaybackStateResponse(
@@ -154,21 +154,21 @@ class PlaybackService(
 
     fun updatePlaybackState(userId: Long, request: UpdatePlaybackStateRequest): PlaybackSessionData {
         val currentRedisSession = getFromRedis(userId)
-        val deduplicatedQueue = request.queueTrackIds.distinct()
-        val deduplicatedShuffled = request.shuffledTrackIds.distinct()
+        val queueTrackIds = request.queueTrackIds
+        val shuffledTrackIds = request.shuffledTrackIds
 
         val structuralChanged = currentRedisSession == null ||
             currentRedisSession.currentTrackId != request.currentTrackId ||
             currentRedisSession.queueIndex != request.queueIndex ||
             currentRedisSession.isShuffle != request.isShuffle ||
             currentRedisSession.repeatMode != request.repeatMode ||
-            currentRedisSession.queueTrackIds != deduplicatedQueue ||
-            currentRedisSession.shuffledTrackIds != deduplicatedShuffled
+            currentRedisSession.queueTrackIds != queueTrackIds ||
+            currentRedisSession.shuffledTrackIds != shuffledTrackIds
 
         val sessionData = PlaybackSessionData(
             currentTrackId = request.currentTrackId,
-            queueTrackIds = deduplicatedQueue,
-            shuffledTrackIds = deduplicatedShuffled,
+            queueTrackIds = queueTrackIds,
+            shuffledTrackIds = shuffledTrackIds,
             queueIndex = request.queueIndex,
             isShuffle = request.isShuffle,
             repeatMode = request.repeatMode,
