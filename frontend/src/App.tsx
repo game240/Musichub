@@ -4,20 +4,40 @@ import { GoogleOAuthProvider } from '@react-oauth/google';
 import { useAuthStore } from './stores/authStore';
 import { AppLayout } from './components/templates/AppLayout';
 import { LoginPage } from './components/pages/auth/LoginPage';
+import { HomePage } from './components/pages/home/HomePage';
 import { LibraryPage } from './components/pages/library/LibraryPage';
 import { GlobalPlayer } from './components/pages/player/GlobalPlayer';
 import { QuotaIndicator } from './components/organisms/QuotaIndicator';
 import { FloatingTagSyncWidget } from './components/organisms/FloatingTagSyncWidget';
 import { AccountDropdown } from './components/organisms/AccountDropdown';
 import { AccountSecurityModal } from './components/organisms/AccountSecurityModal';
+import { AppSidebar } from './components/organisms/AppSidebar';
 import { TooltipProvider } from './components/atoms/Tooltip';
 import { PrivacyPolicyPage } from './components/pages/legal/PrivacyPolicyPage';
 import { TermsOfServicePage } from './components/pages/legal/TermsOfServicePage';
 import { AdminUsersPage } from './components/pages/admin/users/AdminUsersPage';
 import { ExtractionPage } from './components/pages/extraction/ExtractionPage';
 import { LandingPage } from './components/pages/landing/LandingPage';
+import { PlaylistDetailPage } from './components/pages/playlists/detail/PlaylistDetailPage';
 
-type AppRoute = 'privacy' | 'terms' | 'admin-users' | 'extractions' | 'about' | 'login' | null;
+type AppRoute =
+  | 'home'
+  | 'library'
+  | 'playlist-detail'
+  | 'privacy'
+  | 'terms'
+  | 'admin-users'
+  | 'extractions'
+  | 'about'
+  | 'login'
+  | null;
+
+const getPlaylistIdFromPath = (): number | null => {
+  const match = window.location.pathname.toLowerCase().match(/^\/playlists\/(\d+)\/?$/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
 
 const getRouteFromPath = (): AppRoute => {
   const path = window.location.pathname.toLowerCase();
@@ -27,6 +47,9 @@ const getRouteFromPath = (): AppRoute => {
   if (path === '/extractions' || path === '/extraction') return 'extractions';
   if (path === '/about') return 'about';
   if (path === '/login') return 'login';
+  if (path === '/library' || path === '/tracks') return 'library';
+  if (/^\/playlists\/\d+\/?$/.test(path)) return 'playlist-detail';
+  if (path === '/' || path === '') return 'home';
   return null;
 };
 
@@ -47,6 +70,9 @@ const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading, checkAuthSession, logout } = useAuthStore();
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(getRouteFromPath);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<number | null>(
+    getPlaylistIdFromPath,
+  );
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
 
   useEffect(() => {
@@ -56,6 +82,7 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const handlePopState = () => {
       setCurrentRoute(getRouteFromPath());
+      setSelectedPlaylistId(getPlaylistIdFromPath());
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -105,8 +132,33 @@ const AppContent: React.FC = () => {
       : legalOrigin === 'about'
         ? '서비스 소개로 돌아가기'
         : isAuthenticated
-          ? '내 보관함으로 돌아가기'
+          ? currentRoute === 'library'
+            ? '내 보관함으로 돌아가기'
+            : '홈으로 돌아가기'
           : '서비스 소개로 돌아가기';
+
+  const navigateToHome = () => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setCurrentRoute('home');
+  };
+
+  const navigateToLibrary = () => {
+    if (window.location.pathname !== '/library') {
+      window.history.pushState({}, '', '/library');
+    }
+    setCurrentRoute('library');
+  };
+
+  const navigateToPlaylist = (playlistId: number) => {
+    const targetUrl = `/playlists/${playlistId}`;
+    if (window.location.pathname !== targetUrl) {
+      window.history.pushState({}, '', targetUrl);
+    }
+    setSelectedPlaylistId(playlistId);
+    setCurrentRoute('playlist-detail');
+  };
 
   const navigateToAdmin = () => {
     if (window.location.pathname !== '/admin/users') {
@@ -140,14 +192,14 @@ const AppContent: React.FC = () => {
     if (window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
     }
-    setCurrentRoute(null);
+    setCurrentRoute('home');
   };
 
   const handleLoginSuccess = () => {
     if (window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
     }
-    setCurrentRoute(null);
+    setCurrentRoute('home');
   };
 
   if (currentRoute === 'privacy') {
@@ -250,10 +302,32 @@ const AppContent: React.FC = () => {
     </>
   );
 
+  const sidebar = user ? (
+    <AppSidebar
+      currentRoute={currentRoute}
+      onNavigateHome={navigateToHome}
+      onNavigateLibrary={navigateToLibrary}
+      onNavigateExtraction={navigateToExtraction}
+      onNavigateAdmin={navigateToAdmin}
+      onNavigateAbout={navigateToAbout}
+      user={user}
+    />
+  ) : undefined;
+
   return (
     <>
-      <AppLayout headerRight={headerRight} bottomBar={<GlobalPlayer />}>
-        <LibraryPage onNavigateExtraction={navigateToExtraction} />
+      <AppLayout sidebar={sidebar} headerRight={headerRight} bottomBar={<GlobalPlayer />}>
+        {currentRoute === 'library' ? (
+          <LibraryPage onNavigateExtraction={navigateToExtraction} />
+        ) : currentRoute === 'playlist-detail' && selectedPlaylistId !== null ? (
+          <PlaylistDetailPage playlistId={selectedPlaylistId} onBack={navigateToHome} />
+        ) : (
+          <HomePage
+            onNavigateLibrary={navigateToLibrary}
+            onNavigatePlaylist={navigateToPlaylist}
+            onNavigateExtraction={navigateToExtraction}
+          />
+        )}
       </AppLayout>
       {user ? (
         <AccountSecurityModal

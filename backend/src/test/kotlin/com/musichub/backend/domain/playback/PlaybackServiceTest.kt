@@ -227,7 +227,7 @@ class PlaybackServiceTest {
     }
 
     @Test
-    fun `updatePlaybackState deduplicates duplicate track ids in request`() {
+    fun `updatePlaybackState preserves duplicate track ids in request`() {
         given(valueOps.get("player:state:1")).willReturn(null)
         given(playbackStateRepository.findById(1L)).willReturn(Optional.empty())
         given(playbackStateRepository.save(any(PlaybackState::class.java))).willAnswer { it.arguments[0] as PlaybackState }
@@ -244,18 +244,18 @@ class PlaybackServiceTest {
 
         val result = playbackService.updatePlaybackState(1L, request)
 
-        assertEquals(listOf(10L, 20L, 30L), result.queueTrackIds)
-        assertEquals(listOf(30L, 10L), result.shuffledTrackIds)
+        assertEquals(listOf(10L, 20L, 10L, 30L, 20L), result.queueTrackIds)
+        assertEquals(listOf(30L, 10L, 30L), result.shuffledTrackIds)
 
         val captor = ArgumentCaptor.forClass(String::class.java)
         verify(valueOps).set(eq("player:state:1"), captor.capture(), eq(Duration.ofDays(30)))
         val savedSession = objectMapper.readValue(captor.value, PlaybackSessionData::class.java)
-        assertEquals(listOf(10L, 20L, 30L), savedSession.queueTrackIds)
-        assertEquals(listOf(30L, 10L), savedSession.shuffledTrackIds)
+        assertEquals(listOf(10L, 20L, 10L, 30L, 20L), savedSession.queueTrackIds)
+        assertEquals(listOf(30L, 10L, 30L), savedSession.shuffledTrackIds)
     }
 
     @Test
-    fun `getPlaybackState deduplicates duplicate track ids stored in session`() {
+    fun `getPlaybackState preserves duplicate track ids stored in session`() {
         val user = User(id = 1L, providerId = "test", email = "test@example.com")
         val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
         val track2 = MusicFile(id = 20L, user = user, storageKey = "k2", fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
@@ -281,11 +281,13 @@ class PlaybackServiceTest {
 
         val result = playbackService.getPlaybackState(1L)
 
-        assertEquals(2, result.queue.size)
+        assertEquals(3, result.queue.size)
         assertEquals(10L, result.queue[0].id)
         assertEquals(20L, result.queue[1].id)
-        assertEquals(2, result.shuffledQueue.size)
+        assertEquals(10L, result.queue[2].id)
+        assertEquals(3, result.shuffledQueue.size)
         assertEquals(20L, result.shuffledQueue[0].id)
-        assertEquals(10L, result.shuffledQueue[1].id)
+        assertEquals(20L, result.shuffledQueue[1].id)
+        assertEquals(10L, result.shuffledQueue[2].id)
     }
 }

@@ -13,6 +13,7 @@ export interface TrackTableProps {
   isSelectionMode?: boolean;
   onPlay: (track: MusicFileDto) => void;
   onAddToQueue: (track: MusicFileDto) => void;
+  onAddToPlaylist?: (track: MusicFileDto) => void;
   onEdit: (track: MusicFileDto) => void;
   onDelete: (track: MusicFileDto) => void;
   onDownload: (track: MusicFileDto) => void;
@@ -20,6 +21,9 @@ export interface TrackTableProps {
   onToggleSelect?: (track: MusicFileDto, event: React.MouseEvent) => void;
   onToggleSelectAll?: () => void;
   isFiltered?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  emptyActionLabel?: string;
 }
 
 export const TrackTable: React.FC<TrackTableProps> = ({
@@ -31,6 +35,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   isSelectionMode = false,
   onPlay,
   onAddToQueue,
+  onAddToPlaylist,
   onEdit,
   onDelete,
   onDownload,
@@ -38,6 +43,9 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   onToggleSelect,
   onToggleSelectAll,
   isFiltered = false,
+  emptyTitle,
+  emptyDescription,
+  emptyActionLabel,
 }) => {
   if (tracks.length === 0) {
     if (isFiltered) {
@@ -47,9 +55,12 @@ export const TrackTable: React.FC<TrackTableProps> = ({
     }
     return (
       <EmptyState
-        title="보관함에 등록된 음원이 없습니다"
-        description="소장하고 계신 MP3, FLAC, M4A 오디오 파일을 업로드하여 스트리밍을 시작해보세요."
-        actionLabel="첫 음원 업로드하기"
+        title={emptyTitle || '보관함에 등록된 음원이 없습니다'}
+        description={
+          emptyDescription ||
+          '소장하고 계신 MP3, FLAC, M4A 오디오 파일을 업로드하여 스트리밍을 시작해보세요.'
+        }
+        actionLabel={emptyActionLabel !== undefined ? emptyActionLabel : '첫 음원 업로드하기'}
         onAction={onUploadClick}
       />
     );
@@ -112,7 +123,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
             <th className="py-2.5 px-4 hidden md:table-cell">앨범</th>
             <th className="py-2.5 px-4 hidden sm:table-cell">재생 시간</th>
             <th className="py-2.5 px-4 hidden lg:table-cell">파일 크기</th>
-            <th className="py-2.5 px-3 sm:px-4 text-center sm:text-right w-14 sm:w-36" />
+            <th className="py-2.5 px-3 sm:px-4 text-center sm:text-right w-14 sm:w-44" />
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.04]">
@@ -128,6 +139,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
               isSelectionMode={isSelectionMode}
               onPlay={onPlay}
               onAddToQueue={onAddToQueue}
+              onAddToPlaylist={onAddToPlaylist}
               onEdit={onEdit}
               onDelete={onDelete}
               onDownload={onDownload}

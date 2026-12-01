@@ -1,5 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Play, Pause, Trash2, ListPlus, Pencil, Download, MoreVertical } from 'lucide-react';
+import {
+  Play,
+  Pause,
+  Trash2,
+  ListPlus,
+  FolderPlus,
+  Pencil,
+  Download,
+  MoreVertical,
+} from 'lucide-react';
 import type { MusicFileDto } from '../../../../types/music';
 import { TrackArtwork } from '../../../molecules/TrackArtwork';
 import { formatDurationMs } from '../../../../utils/formatTime';
@@ -19,6 +28,7 @@ export interface TrackRowProps {
   isSelectionMode?: boolean;
   onPlay: (track: MusicFileDto) => void;
   onAddToQueue: (track: MusicFileDto) => void;
+  onAddToPlaylist?: (track: MusicFileDto) => void;
   onEdit: (track: MusicFileDto) => void;
   onDelete: (track: MusicFileDto) => void;
   onDownload: (track: MusicFileDto) => void;
@@ -35,6 +45,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   isSelectionMode = false,
   onPlay,
   onAddToQueue,
+  onAddToPlaylist,
   onEdit,
   onDelete,
   onDownload,
@@ -253,7 +264,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       </td>
 
       {/* Actions */}
-      <td className="w-14 sm:w-36 py-2.5 px-3 sm:px-4 text-center sm:text-right relative">
+      <td className="w-14 sm:w-44 py-2.5 px-3 sm:px-4 text-center sm:text-right relative">
         {/* Desktop actions (>= sm) */}
         <div className="hidden sm:flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <Tooltip content="음원 다운로드" side="top">
@@ -285,6 +296,20 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               <ListPlus className="w-4 h-4" />
             </button>
           </Tooltip>
+          {onAddToPlaylist && (
+            <Tooltip content="플레이리스트에 추가" side="top">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddToPlaylist(track);
+                }}
+                className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-4 h-4" />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content="정보 수정" side="top">
             <button
               type="button"
@@ -362,6 +387,21 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               <ListPlus className="w-3.5 h-3.5" />
               <span>재생목록에 추가</span>
             </button>
+
+            {onAddToPlaylist && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMobileMenuOpen(false);
+                  onAddToPlaylist(track);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>플레이리스트에 추가</span>
+              </button>
+            )}
 
             <button
               type="button"
