@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, ListPlus, Pencil, Trash2, X } from 'lucide-react';
+import { Download, FolderPlus, ListPlus, Pencil, Trash2, X } from 'lucide-react';
 import { Spinner } from '../../../atoms/Spinner';
 import { Tooltip } from '../../../atoms/Tooltip';
 import { cn } from '../../../../utils/cn';
@@ -11,6 +11,7 @@ export interface BatchActionBarProps {
   downloadProgressText?: string | null;
   onDownload: () => void;
   onAddToQueue: () => void;
+  onAddToPlaylist?: () => void;
   onEditMetadata: () => void;
   onDelete: () => void;
   onClearSelection: () => void;
@@ -23,6 +24,7 @@ export const BatchActionBar: React.FC<BatchActionBarProps> = ({
   downloadProgressText = null,
   onDownload,
   onAddToQueue,
+  onAddToPlaylist,
   onEditMetadata,
   onDelete,
   onClearSelection,
@@ -90,6 +92,21 @@ export const BatchActionBar: React.FC<BatchActionBarProps> = ({
           <span className="hidden md:inline whitespace-nowrap">대기열 추가</span>
         </button>
       </Tooltip>
+
+      {/* Action: Batch Add to Playlist */}
+      {onAddToPlaylist && (
+        <Tooltip content="선택한 곡 플레이리스트에 추가" side="top">
+          <button
+            type="button"
+            onClick={onAddToPlaylist}
+            disabled={isDownloading}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <FolderPlus className="w-3.5 h-3.5 text-neutral-300" />
+            <span className="hidden md:inline whitespace-nowrap">플레이리스트</span>
+          </button>
+        </Tooltip>
+      )}
 
       {/* Action: Batch Edit Metadata */}
       <Tooltip content="선택한 곡 정보 일괄 수정" side="top">

@@ -8,14 +8,15 @@ import { toast } from '../../../stores/toastStore';
 import { RecentlyPlayedCompactGrid } from './recent/RecentlyPlayedCompactGrid';
 import { useRecentlyPlayed } from './recent/useRecentlyPlayed';
 import { VinylCollectionCard } from './cards/VinylCollectionCard';
-import { HomePlaylistsPlaceholder } from './cards/HomePlaylistsPlaceholder';
+import { HomePlaylistsSection } from './cards/HomePlaylistsSection';
 
 export interface HomePageProps {
   onNavigateLibrary: () => void;
+  onNavigatePlaylist: (playlistId: number) => void;
   onNavigateExtraction?: () => void;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary }) => {
+export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary, onNavigatePlaylist }) => {
   const { user } = useAuthStore();
   const { currentTrack, isPlaying, playTrack, addToQueue } = usePlayerStore();
 
@@ -46,12 +47,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary }) => {
   };
 
   const handleAddToQueue = (track: MusicFileDto) => {
-    const { added } = addToQueue(track);
-    if (!added) {
-      toast.info('이미 재생목록에 있는 곡입니다.');
-    } else {
-      toast.success('재생목록에 추가했습니다.');
-    }
+    addToQueue(track);
+    toast.success('재생목록에 추가했습니다.');
   };
 
   const handlePlayAllRecent = () => {
@@ -81,9 +78,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary }) => {
           />
         </div>
 
-        {/* [span 1] My Playlists Placeholder */}
+        {/* [span 1] My Playlists */}
         <div className="col-span-1">
-          <HomePlaylistsPlaceholder className="h-full" />
+          <HomePlaylistsSection className="h-full" onNavigatePlaylist={onNavigatePlaylist} />
         </div>
 
         {/* [span 1] Interactive Vinyl Collection Card */}

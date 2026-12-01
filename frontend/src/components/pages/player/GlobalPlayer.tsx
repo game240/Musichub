@@ -16,6 +16,7 @@ export const GlobalPlayer: React.FC = () => {
     currentTrack,
     queue,
     shuffledQueue,
+    queueIndex,
     isPlaying,
     isLoading,
     currentTime,
@@ -293,6 +294,7 @@ export const GlobalPlayer: React.FC = () => {
         queue={isShuffle && shuffledQueue.length > 0 ? shuffledQueue : queue}
         isShuffle={isShuffle}
         currentTrackId={currentTrack.id}
+        queueIndex={queueIndex}
         onPlayTrack={(track, index) => {
           playTrack(track, { targetIndex: index, preserveShuffle: true });
         }}
