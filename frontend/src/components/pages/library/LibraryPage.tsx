@@ -164,6 +164,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
         updateStorageUsage(-deletedTrack.fileSize);
       }
       queryClient.invalidateQueries({ queryKey: ['music-files'] });
+      queryClient.invalidateQueries({ queryKey: ['recently-played'] });
       setTrackToDelete(null);
     },
   });
@@ -174,10 +175,12 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
 
   const handleUploadSuccess = () => {
     queryClient.invalidateQueries({ queryKey: ['music-files'] });
+    queryClient.invalidateQueries({ queryKey: ['recently-played'] });
   };
 
   const handleEditSuccess = (updatedTrack: MusicFileDto) => {
     queryClient.invalidateQueries({ queryKey: ['music-files'] });
+    queryClient.invalidateQueries({ queryKey: ['recently-played'] });
     updateTrackInfo(updatedTrack);
   };
 
@@ -260,6 +263,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
       const deletedBytes = selectedTracks.reduce((sum, t) => sum + t.fileSize, 0);
       updateStorageUsage(-deletedBytes);
       queryClient.invalidateQueries({ queryKey: ['music-files'] });
+      queryClient.invalidateQueries({ queryKey: ['recently-played'] });
       clearSelection();
       setIsBatchDeleteModalOpen(false);
     } catch (err) {
@@ -270,7 +274,39 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6 animate-fade-in">
+      {/* Library Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-2 border-b border-white/[0.06]">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-[#5e6ad2]/15 text-[#5e6ad2] border border-[#5e6ad2]/30">
+              <Music className="w-4 h-4" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              전체 음원 보관함
+            </h1>
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white/[0.08] text-neutral-300">
+              {isLoading ? '...' : `${tracks.length}곡`}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-neutral-400 mt-1">
+            소장 중인 모든 음원 파일을 검색하고 일괄 편집 및 관리합니다.
+          </p>
+        </div>
+
+        {/* Action Button: Upload */}
+        <div className="flex items-center gap-2 self-stretch sm:self-auto">
+          <Button
+            variant="primary"
+            onClick={() => setIsUploadModalOpen(true)}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 shadow-lg shadow-[#5e6ad2]/20"
+          >
+            <UploadCloud className="w-4 h-4" />
+            <span>음원 업로드</span>
+          </Button>
+        </div>
+      </div>
+
       {/* Action Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-1">
@@ -280,7 +316,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
             placeholder="곡 제목, 아티스트, 앨범 검색..."
             className="flex-1 max-w-full sm:max-w-md"
           />
-          <Tooltip content="보관함 새로고침" side="bottom">
+          <Tooltip content="새로고침" side="bottom">
             <button
               type="button"
               onClick={() => {
@@ -316,16 +352,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
               <span>YouTube 추출</span>
             </Button>
           ) : null}
-
-          <Button
-            variant="primary"
-            onClick={() => {
-              setIsUploadModalOpen(true);
-            }}
-          >
-            <UploadCloud className="w-4 h-4" />
-            <span>음원 업로드</span>
-          </Button>
         </div>
       </div>
 
@@ -380,6 +406,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
         tracks={selectedTracks}
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ['music-files'] });
+          queryClient.invalidateQueries({ queryKey: ['recently-played'] });
           clearSelection();
         }}
       />
