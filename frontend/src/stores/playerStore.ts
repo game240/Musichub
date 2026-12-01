@@ -443,7 +443,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           hasRecordedPlayForCurrentTrack = true;
           const { currentTrack } = get();
           if (currentTrack) {
-            musicApi.recordPlayed(currentTrack.id).catch(() => {});
+            musicApi
+              .recordPlayed(currentTrack.id)
+              .then(() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(
+                    new CustomEvent('musichub:track-played', {
+                      detail: { trackId: currentTrack.id },
+                    }),
+                  );
+                }
+              })
+              .catch(() => {});
           }
         }
       }
@@ -504,7 +515,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       hasRecordedPlayForCurrentTrack = true;
       const { currentTrack } = get();
       if (currentTrack) {
-        musicApi.recordPlayed(currentTrack.id).catch(() => {});
+        musicApi
+          .recordPlayed(currentTrack.id)
+          .then(() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('musichub:track-played', {
+                  detail: { trackId: currentTrack.id },
+                }),
+              );
+            }
+          })
+          .catch(() => {});
       }
     }
     const { repeatMode, playNext } = get();
