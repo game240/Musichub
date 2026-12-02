@@ -71,6 +71,7 @@ interface PlayerState {
   clearQueue: () => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
   updateTrackInfo: (track: MusicFileDto) => void;
+  invalidateTrackAudio: (track: MusicFileDto) => void;
 }
 
 const INITIAL_VOLUME_KEY = 'musichub_volume';
@@ -775,13 +776,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     togglePlay: () => {
-      const { isPlaying, currentTrack } = get();
+      const { isPlaying, currentTrack, streamUrl, queueIndex } = get();
       if (!currentTrack) {
         return;
       }
 
       if (isPlaying) {
         audioElement.pause();
+      } else if (!streamUrl || !audioElement.src) {
+        void get().playTrack(currentTrack, {
+          targetIndex: Math.max(0, queueIndex),
+          preserveShuffle: true,
+        });
       } else {
         audioElement.play().catch(() => {
           set({ isPlaying: false });
@@ -795,7 +801,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     resume: () => {
-      if (get().currentTrack) {
+      const { currentTrack, streamUrl, queueIndex } = get();
+      if (currentTrack) {
+        if (!streamUrl || !audioElement.src) {
+          void get().playTrack(currentTrack, {
+            targetIndex: Math.max(0, queueIndex),
+            preserveShuffle: true,
+          });
+          return;
+        }
         audioElement.play().catch(() => {
           set({ isPlaying: false });
         });
@@ -1238,6 +1252,41 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         shuffledQueue: updatedShuffled,
         currentTrack: updatedCurrent,
       });
+    },
+
+    invalidateTrackAudio: (track: MusicFileDto) => {
+      streamUrlCache.delete(track.id);
+      const { currentTrack, queue, shuffledQueue } = get();
+      const updatedQueue = queue.map((t) => (t.id === track.id ? { ...t, ...track } : t));
+      const updatedShuffled = shuffledQueue.map((t) =>
+        t.id === track.id ? { ...t, ...track } : t,
+      );
+      const isCurrentTarget = currentTrack?.id === track.id;
+      const updatedCurrent = isCurrentTarget ? { ...currentTrack, ...track } : currentTrack;
+
+      if (isCurrentTarget) {
+        playSequenceCounter++;
+        audioElement.pause();
+        audioElement.removeAttribute('src');
+        audioElement.load();
+        syncMediaSessionMetadata(updatedCurrent, () => get().currentTrack?.id);
+        syncMediaSessionPlaybackState(false);
+        set({
+          queue: updatedQueue,
+          shuffledQueue: updatedShuffled,
+          currentTrack: updatedCurrent,
+          streamUrl: null,
+          isPlaying: false,
+          isLoading: false,
+          currentTime: 0,
+          duration: track.durationMs ? track.durationMs / 1000 : 0,
+        });
+      } else {
+        set({
+          queue: updatedQueue,
+          shuffledQueue: updatedShuffled,
+        });
+      }
     },
   };
 });
