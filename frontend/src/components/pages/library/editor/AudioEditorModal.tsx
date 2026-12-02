@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Pause, Repeat, Scissors, AlertCircle, RotateCcw } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '../../../organisms/Modal';
@@ -27,6 +27,7 @@ export interface AudioEditorModalProps {
 interface AudioEditorContentProps {
   track: MusicFileDto;
   isSaving: boolean;
+  isOverwriteConfirmOpen: boolean;
   setIsSaving: (saving: boolean) => void;
   onRequestOverwriteConfirm: (confirmAction: () => void) => void;
   onCloseOverwriteConfirm: () => void;
@@ -36,6 +37,7 @@ interface AudioEditorContentProps {
 const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
   track,
   isSaving,
+  isOverwriteConfirmOpen,
   setIsSaving,
   onRequestOverwriteConfirm,
   onCloseOverwriteConfirm,
@@ -50,8 +52,8 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
     error: waveformError,
     refetch: refetchWaveform,
   } = useQuery({
-    queryKey: ['audio-waveform', track.id],
-    queryFn: () => audioEditorApi.getWaveform(track.id, 240),
+    queryKey: ['audio-waveform', track.id, 400],
+    queryFn: () => audioEditorApi.getWaveform(track.id, 400),
     staleTime: 1000 * 60 * 5,
     retry: 1,
   });
@@ -82,6 +84,36 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
     fadeOutMs,
     baseVolume: volume,
   });
+
+  const { togglePlay } = preview;
+  useEffect(() => {
+    if (!waveform || isSaving || isOverwriteConfirmOpen) {
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      void togglePlay();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [waveform, isSaving, isOverwriteConfirmOpen, togglePlay]);
 
   const selectionDurationMs = Math.max(0, endMs - startMs);
 
@@ -271,6 +303,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
                 variant="primary"
                 size="sm"
                 disabled={isSaving}
+                title="재생 / 일시정지 (Space)"
                 onClick={() => void preview.togglePlay()}
               >
                 {preview.isPlaying ? (
@@ -466,6 +499,7 @@ export const AudioEditorModal: React.FC<AudioEditorModalProps> = ({ isOpen, onCl
             key={track.id}
             track={track}
             isSaving={isSaving}
+            isOverwriteConfirmOpen={isOverwriteConfirmOpen}
             setIsSaving={setIsSaving}
             onRequestOverwriteConfirm={handleRequestOverwriteConfirm}
             onCloseOverwriteConfirm={handleCloseOverwriteConfirm}
