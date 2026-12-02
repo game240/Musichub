@@ -5,10 +5,14 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.Optional
 
 interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
+    @Query("SELECT j FROM ExtractionJob j JOIN FETCH j.user WHERE j.id = :id")
+    fun findWithUserById(@Param("id") id: Long): Optional<ExtractionJob>
+
     fun findByIdAndUserId(id: Long, userId: Long): Optional<ExtractionJob>
 
     @Query("SELECT j.status FROM ExtractionJob j WHERE j.id = :id")
@@ -31,6 +35,7 @@ interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
     fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<ExtractionJob>
 
     @Modifying
+    @Transactional
     @Query("DELETE FROM ExtractionJob j WHERE j.user.id = :userId AND j.status IN :statuses")
     fun deleteByUserIdAndStatusIn(
         @Param("userId") userId: Long,
@@ -38,6 +43,7 @@ interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
     ): Int
 
     @Modifying(clearAutomatically = true)
+    @Transactional
     @Query("""
         UPDATE ExtractionJob j
         SET j.status = :targetStatus,
@@ -52,6 +58,7 @@ interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
     ): Int
 
     @Modifying(clearAutomatically = true)
+    @Transactional
     @Query("""
         UPDATE ExtractionJob j
         SET j.status = com.musichub.backend.domain.extraction.ExtractionJobStatus.COMPLETED,

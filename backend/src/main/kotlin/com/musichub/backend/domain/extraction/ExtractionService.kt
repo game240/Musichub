@@ -128,7 +128,7 @@ class ExtractionService(
 
     @Async
     fun processJobAsync(jobId: Long) {
-        val jobOptional = extractionJobRepository.findById(jobId)
+        val jobOptional = extractionJobRepository.findWithUserById(jobId)
         if (jobOptional.isEmpty) return
         val job = jobOptional.get()
 
@@ -214,8 +214,10 @@ class ExtractionService(
                 return
             }
 
+            val user = userRepository.findById(job.user.id).orElse(job.user)
+
             val musicFile = MusicFile(
-                user = job.user,
+                user = user,
                 storageKey = audioKey,
                 fileName = "${extractResult.title ?: "extracted"}.mp3",
                 mimeType = "audio/mpeg",
@@ -233,8 +235,8 @@ class ExtractionService(
                 extractedByPlatform = true
             )
             val savedMusicFile = musicFileRepository.save(musicFile)
-            job.user.addStorageUsage(fileSize)
-            userRepository.save(job.user)
+            user.addStorageUsage(fileSize)
+            userRepository.save(user)
 
             // 5. 작업 완료 (조건부 원자적 업데이트: 취소되지 않은 경우에만 COMPLETED)
             val completedRows = extractionJobRepository.updateCompletedIfActive(
@@ -246,8 +248,8 @@ class ExtractionService(
             if (completedRows == 0) {
                 logger.info("완료 저장 시점에 작업이 이미 취소되어 있음을 감지하여 롤백합니다: jobId={}", jobId)
                 musicFileRepository.delete(savedMusicFile)
-                job.user.subtractStorageUsage(fileSize)
-                userRepository.save(job.user)
+                user.subtractStorageUsage(fileSize)
+                userRepository.save(user)
                 rollbackUploadedArtifacts(audioKey, artworkKey)
                 return
             }
