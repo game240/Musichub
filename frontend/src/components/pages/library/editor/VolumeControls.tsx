@@ -76,20 +76,36 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
           </div>
         </div>
 
-        <Slider
-          min={-20}
-          max={12}
-          step={0.5}
-          value={gainDb}
-          disabled={disabled}
-          expandOnHover={false}
-          onChange={onGainChange}
-        />
+        <div className="relative pt-0.5">
+          {/* Exact 0 dB tick mark aligned with native range thumb center (20 / 32 = 0.625) */}
+          <span
+            aria-hidden="true"
+            style={{ left: 'calc(8px + (100% - 16px) * 0.625)' }}
+            className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-2.5 rounded-full bg-white/30"
+          />
+          <Slider
+            min={-20}
+            max={12}
+            step={0.5}
+            value={gainDb}
+            disabled={disabled}
+            expandOnHover={false}
+            onChange={onGainChange}
+          />
+        </div>
 
-        <div className="flex justify-between text-[10px] text-neutral-500 font-mono">
-          <span>-20 dB</span>
-          <span>0 dB (원본)</span>
-          <span>+12 dB (클리핑 방지)</span>
+        <div className="relative h-4 text-[10px] text-neutral-500 font-mono select-none">
+          <span className="absolute left-0 top-0">-20 dB</span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onGainChange(0)}
+            style={{ left: 'calc(8px + (100% - 16px) * 0.625)' }}
+            className="absolute top-0 -translate-x-1/2 hover:text-neutral-300 transition-colors cursor-pointer"
+          >
+            0 dB (원본)
+          </button>
+          <span className="absolute right-0 top-0">+12 dB (클리핑 방지)</span>
         </div>
       </div>
 

@@ -21,8 +21,9 @@ export const Slider: React.FC<SliderProps> = ({
   disabled = false,
   expandOnHover = true,
 }) => {
-  const percentage =
-    max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+  const ratio = max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+  // Align gradient fill stop with the center of the ~16px native range thumb
+  const fillStop = `calc(8px + (100% - 16px) * ${ratio})`;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onChange(Number(e.target.value));
@@ -42,7 +43,7 @@ export const Slider: React.FC<SliderProps> = ({
           expandOnHover ? 'transition-all duration-150 hover:h-1.5' : ''
         }`}
         style={{
-          background: `linear-gradient(to right, #5e6ad2 0%, #5e6ad2 ${percentage}%, rgba(255, 255, 255, 0.12) ${percentage}%, rgba(255, 255, 255, 0.12) 100%)`,
+          background: `linear-gradient(to right, #5e6ad2 0%, #5e6ad2 ${fillStop}, rgba(255, 255, 255, 0.12) ${fillStop}, rgba(255, 255, 255, 0.12) 100%)`,
         }}
       />
     </div>
