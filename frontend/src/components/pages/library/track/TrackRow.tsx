@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Play,
   Pause,
@@ -6,6 +7,7 @@ import {
   ListPlus,
   FolderPlus,
   Pencil,
+  Scissors,
   Download,
   MoreVertical,
 } from 'lucide-react';
@@ -30,6 +32,7 @@ export interface TrackRowProps {
   onAddToQueue: (track: MusicFileDto) => void;
   onAddToPlaylist?: (track: MusicFileDto) => void;
   onEdit: (track: MusicFileDto) => void;
+  onEditAudio?: (track: MusicFileDto) => void;
   onDelete: (track: MusicFileDto) => void;
   onDownload: (track: MusicFileDto) => void;
   onToggleSelect?: (track: MusicFileDto, event: React.MouseEvent) => void;
@@ -47,30 +50,79 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onAddToQueue,
   onAddToPlaylist,
   onEdit,
+  onEditAudio,
   onDelete,
   onDownload,
   onToggleSelect,
 }) => {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{
+    top: number;
+    right: number;
+    openUpward: boolean;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (!isMenuOpen) {
+      return;
+    }
+
     const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsMobileMenuOpen(false);
+      const target = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(target)
+      ) {
+        setIsMenuOpen(false);
       }
     };
 
-    if (isMobileMenuOpen) {
-      document.addEventListener('mousedown', handleOutsideClick);
-      document.addEventListener('touchstart', handleOutsideClick);
-    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMenuOpen(false);
+      }
+    };
+
+    const handleViewportChange = () => {
+      setIsMenuOpen(false);
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleViewportChange, true);
+    window.addEventListener('resize', handleViewportChange);
 
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('touchstart', handleOutsideClick);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleViewportChange, true);
+      window.removeEventListener('resize', handleViewportChange);
     };
-  }, [isMobileMenuOpen]);
+  }, [isMenuOpen]);
+
+  const handleToggleMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (isMenuOpen) {
+      setIsMenuOpen(false);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < 220 && rect.top > 220;
+    setMenuPosition({
+      top: openUpward ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openUpward,
+    });
+    setIsMenuOpen(true);
+  };
 
   const handleRowClick = (e: React.MouseEvent) => {
     if (isSelectionMode && onToggleSelect) {
@@ -264,174 +316,172 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       </td>
 
       {/* Actions */}
-      <td className="w-14 sm:w-44 py-2.5 px-3 sm:px-4 text-center sm:text-right relative">
-        {/* Desktop actions (>= sm) */}
-        <div className="hidden sm:flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          <Tooltip content="음원 다운로드" side="top">
+      <td className="w-14 sm:w-28 py-2.5 px-2 sm:px-4 text-center sm:text-right relative">
+        <div className="flex items-center justify-center sm:justify-end gap-1">
+          {/* Quick queue & playlist actions on desktop hover */}
+          <div
+            className={cn(
+              'hidden sm:flex items-center gap-1 transition-opacity',
+              isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+            )}
+          >
+            <Tooltip content="재생목록에 추가" side="top">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddToQueue(track);
+                }}
+                className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                <ListPlus className="w-4 h-4" />
+              </button>
+            </Tooltip>
+            {onAddToPlaylist && (
+              <Tooltip content="플레이리스트에 추가" side="top">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddToPlaylist(track);
+                  }}
+                  className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+
+          {/* Vertical more menu trigger (far right) */}
+          <Tooltip content="더보기" side="top">
             <button
+              ref={triggerRef}
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDownload(track);
-              }}
-              disabled={isDownloading}
-              className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+              onClick={handleToggleMenu}
+              aria-label="음원 메뉴 열기"
+              aria-expanded={isMenuOpen}
+              className={cn(
+                'p-1.5 rounded-lg transition-colors cursor-pointer',
+                isMenuOpen
+                  ? 'text-white bg-white/[0.1]'
+                  : 'text-neutral-500 sm:group-hover:text-neutral-300 hover:text-white hover:bg-white/[0.08]',
+              )}
             >
               {isDownloading ? (
                 <Spinner size="sm" className="w-4 h-4 text-[#8590ea]" />
               ) : (
-                <Download className="w-4 h-4" />
+                <MoreVertical className="w-4 h-4" />
               )}
             </button>
           </Tooltip>
-          <Tooltip content="재생목록에 추가" side="top">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddToQueue(track);
+        </div>
+
+        {/* Dropdown menu via portal to prevent overflow-x-auto clipping */}
+        {isMenuOpen &&
+          menuPosition &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              ref={menuRef}
+              style={{
+                top: menuPosition.top,
+                right: menuPosition.right,
+                transform: menuPosition.openUpward ? 'translateY(-100%)' : undefined,
               }}
-              className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className="fixed z-[90] w-44 bg-[#0f1011]/95 border border-white/[0.1] rounded-xl shadow-2xl p-1.5 flex flex-col gap-0.5 backdrop-blur-2xl animate-fade-in text-left"
             >
-              <ListPlus className="w-4 h-4" />
-            </button>
-          </Tooltip>
-          {onAddToPlaylist && (
-            <Tooltip content="플레이리스트에 추가" side="top">
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onAddToPlaylist(track);
+                  setIsMenuOpen(false);
+                  onDownload(track);
                 }}
-                className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+                disabled={isDownloading}
+                className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
               >
-                <FolderPlus className="w-4 h-4" />
+                {isDownloading ? (
+                  <Spinner size="sm" className="w-3.5 h-3.5 text-[#8590ea]" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>음원 다운로드</span>
               </button>
-            </Tooltip>
-          )}
-          <Tooltip content="정보 수정" side="top">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit(track);
-              }}
-              className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              <Pencil className="w-4 h-4" />
-            </button>
-          </Tooltip>
-          <Tooltip content="음원 삭제" side="top">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(track);
-              }}
-              className="p-1.5 text-neutral-400 hover:text-red-400 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </Tooltip>
-        </div>
 
-        {/* Mobile action trigger (< sm) */}
-        <div className="sm:hidden flex items-center justify-center sm:justify-end">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsMobileMenuOpen((prev) => !prev);
-            }}
-            aria-label="음원 메뉴 열기"
-            className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <MoreVertical className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Mobile dropdown menu */}
-        {isMobileMenuOpen && (
-          <div
-            ref={menuRef}
-            className="absolute right-3 top-11 z-30 w-44 bg-[#0f1011] border border-white/[0.1] rounded-xl shadow-2xl p-1.5 flex flex-col gap-0.5 backdrop-blur-2xl animate-in fade-in zoom-in-95 text-left"
-          >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsMobileMenuOpen(false);
-                onDownload(track);
-              }}
-              disabled={isDownloading}
-              className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {isDownloading ? (
-                <Spinner size="sm" className="w-3.5 h-3.5 text-[#8590ea]" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>음원 다운로드</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsMobileMenuOpen(false);
-                onAddToQueue(track);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              <ListPlus className="w-3.5 h-3.5" />
-              <span>재생목록에 추가</span>
-            </button>
-
-            {onAddToPlaylist && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsMobileMenuOpen(false);
-                  onAddToPlaylist(track);
+                  setIsMenuOpen(false);
+                  onAddToQueue(track);
+                }}
+                className="flex sm:hidden items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                <ListPlus className="w-3.5 h-3.5" />
+                <span>재생목록에 추가</span>
+              </button>
+
+              {onAddToPlaylist && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsMenuOpen(false);
+                    onAddToPlaylist(track);
+                  }}
+                  className="flex sm:hidden items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  <span>플레이리스트에 추가</span>
+                </button>
+              )}
+
+              {onEditAudio && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsMenuOpen(false);
+                    onEditAudio(track);
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <Scissors className="w-3.5 h-3.5" />
+                  <span>음원 편집</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMenuOpen(false);
+                  onEdit(track);
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
-                <FolderPlus className="w-3.5 h-3.5" />
-                <span>플레이리스트에 추가</span>
+                <Pencil className="w-3.5 h-3.5" />
+                <span>정보 수정</span>
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsMobileMenuOpen(false);
-                onEdit(track);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-300 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>정보 수정</span>
-            </button>
+              <div className="h-px bg-white/[0.06] my-1" />
 
-            <div className="h-px bg-white/[0.06] my-1" />
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsMobileMenuOpen(false);
-                onDelete(track);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-xs text-red-400 hover:text-red-300 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>음원 삭제</span>
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMenuOpen(false);
+                  onDelete(track);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-xs text-red-400 hover:text-red-300 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>음원 삭제</span>
+              </button>
+            </div>,
+            document.body,
+          )}
       </td>
     </tr>
   );

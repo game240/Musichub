@@ -14,6 +14,8 @@ import { TrackTable } from './track/TrackTable';
 import { TrackTableSkeleton } from './track/TrackTableSkeleton';
 import { UploadModal } from './upload/UploadModal';
 import { EditMetadataModal } from '../../organisms/EditMetadataModal';
+import { AudioEditorModal } from './editor/AudioEditorModal';
+import type { AudioEditSaveMode } from '../../../types/audioEditor';
 import { BatchActionBar } from './track/BatchActionBar';
 import { BatchEditMetadataModal } from '../../organisms/BatchEditMetadataModal';
 import { ConfirmDialog } from '../../organisms/ConfirmDialog';
@@ -28,13 +30,22 @@ export interface LibraryPageProps {
 
 export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }) => {
   const queryClient = useQueryClient();
-  const { currentTrack, isPlaying, playTrack, addToQueue, addTracksToQueue, updateTrackInfo } =
-    usePlayerStore();
+  const {
+    currentTrack,
+    isPlaying,
+    playTrack,
+    pause,
+    addToQueue,
+    addTracksToQueue,
+    updateTrackInfo,
+    invalidateTrackAudio,
+  } = usePlayerStore();
   const { user, updateStorageUsage } = useAuthStore();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingTrack, setEditingTrack] = useState<MusicFileDto | null>(null);
+  const [audioEditingTrack, setAudioEditingTrack] = useState<MusicFileDto | null>(null);
   const [trackToDelete, setTrackToDelete] = useState<MusicFileDto | null>(null);
   const [downloadingTrackId, setDownloadingTrackId] = useState<number | null>(null);
 
@@ -188,6 +199,30 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
     queryClient.invalidateQueries({ queryKey: ['playlists'] });
     queryClient.invalidateQueries({ queryKey: ['playlist'] });
     updateTrackInfo(updatedTrack);
+  };
+
+  const handleOpenAudioEditor = (track: MusicFileDto) => {
+    pause();
+    setAudioEditingTrack(track);
+  };
+
+  const handleAudioEditSuccess = (
+    savedTrack: MusicFileDto,
+    saveMode: AudioEditSaveMode,
+    storageDeltaBytes: number,
+  ) => {
+    if (storageDeltaBytes !== 0) {
+      updateStorageUsage(storageDeltaBytes);
+    }
+    queryClient.invalidateQueries({ queryKey: ['music-files'] });
+    queryClient.invalidateQueries({ queryKey: ['recently-played'] });
+    queryClient.invalidateQueries({ queryKey: ['playlists'] });
+    queryClient.invalidateQueries({ queryKey: ['playlist'] });
+    queryClient.removeQueries({ queryKey: ['audio-waveform', savedTrack.id] });
+
+    if (saveMode === 'OVERWRITE') {
+      invalidateTrackAudio(savedTrack);
+    }
   };
 
   const handleDeleteConfirm = () => {
@@ -348,6 +383,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           onAddToQueue={handleAddToQueue}
           onAddToPlaylist={(track) => setTracksForPlaylistModal([track])}
           onEdit={setEditingTrack}
+          onEditAudio={handleOpenAudioEditor}
           onDelete={setTrackToDelete}
           onDownload={handleDownload}
           onUploadClick={() => {
@@ -412,6 +448,16 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
         }}
         track={editingTrack}
         onSuccess={handleEditSuccess}
+      />
+
+      {/* Audio Editor Modal */}
+      <AudioEditorModal
+        isOpen={audioEditingTrack !== null}
+        onClose={() => {
+          setAudioEditingTrack(null);
+        }}
+        track={audioEditingTrack}
+        onSuccess={handleAudioEditSuccess}
       />
 
       {/* Single Delete Confirmation Dialog */}
