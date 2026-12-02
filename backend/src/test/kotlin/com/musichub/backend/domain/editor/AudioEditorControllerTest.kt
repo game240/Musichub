@@ -41,7 +41,7 @@ class AudioEditorControllerTest {
     }
 
     @Test
-    fun `editAudio delegates to service and returns 200 OK`() {
+    fun `editAudio delegates to startEditJob and returns 202 Accepted`() {
         val request = AudioEditRequest(
             startMs = 5_000L,
             endMs = 25_000L,
@@ -52,6 +52,26 @@ class AudioEditorControllerTest {
             saveMode = AudioEditSaveMode.COPY,
             copyTitle = "Edited Track"
         )
+        val jobResponse = AudioEditJobResponse(
+            jobId = "job-123",
+            musicFileId = 42L,
+            saveMode = AudioEditSaveMode.COPY,
+            status = AudioEditJobStatus.UPLOADING,
+            renderedDurationMs = 20_000L,
+            renderedFileSize = 2048L
+        )
+        given(audioEditorService.startEditJob(1L, 42L, request)).willReturn(jobResponse)
+
+        val response = audioEditorController.editAudio(principal, 42L, request)
+
+        assertEquals(HttpStatus.ACCEPTED, response.statusCode)
+        assertEquals("job-123", response.body?.jobId)
+        assertEquals(AudioEditJobStatus.UPLOADING, response.body?.status)
+        assertEquals(20_000L, response.body?.renderedDurationMs)
+    }
+
+    @Test
+    fun `getEditJobStatus delegates to service and returns 200 OK`() {
         val dto = MusicFileDto(
             id = 99L,
             fileName = "song (편집본).mp3",
@@ -71,18 +91,20 @@ class AudioEditorControllerTest {
             tagSyncStatus = "SYNCED",
             createdAt = Instant.now()
         )
-        val serviceResponse = AudioEditResponse(
-            musicFile = dto,
+        val statusResponse = AudioEditJobResponse(
+            jobId = "job-123",
+            musicFileId = 42L,
             saveMode = AudioEditSaveMode.COPY,
+            status = AudioEditJobStatus.COMPLETED,
+            musicFile = dto,
             storageDeltaBytes = 2048L
         )
-        given(audioEditorService.editAudio(1L, 42L, request)).willReturn(serviceResponse)
+        given(audioEditorService.getEditJobStatus(1L, "job-123")).willReturn(statusResponse)
 
-        val response = audioEditorController.editAudio(principal, 42L, request)
+        val response = audioEditorController.getEditJobStatus(principal, "job-123")
 
         assertEquals(HttpStatus.OK, response.statusCode)
+        assertEquals(AudioEditJobStatus.COMPLETED, response.body?.status)
         assertEquals(99L, response.body?.musicFile?.id)
-        assertEquals(AudioEditSaveMode.COPY, response.body?.saveMode)
-        assertEquals(2048L, response.body?.storageDeltaBytes)
     }
 }

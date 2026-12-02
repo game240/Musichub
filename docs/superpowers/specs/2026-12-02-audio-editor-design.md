@@ -57,7 +57,8 @@
 | Method | Path | Purpose | Response |
 |---|---|---|---|
 | `GET` | `/api/music-files/{id}/waveform?samples=240` | Compute/return cached waveform peaks, exact `durationMs`, and `previewUrl` | `200 OK` `WaveformResponse` |
-| `POST` | `/api/music-files/{id}/edit` | Render edited audio with FFmpeg and save (`OVERWRITE` or `COPY`) | `200 OK` `AudioEditResponse` |
+| `POST` | `/api/music-files/{id}/edit` | Render edited audio synchronously with FFmpeg on backend disk, then enqueue background R2 upload (`OVERWRITE` or `COPY`) | `202 Accepted` `AudioEditJobResponse` |
+| `GET` | `/api/music-files/edit-jobs/{jobId}` | Poll R2 upload/persistence progress (`UPLOADING`, `COMPLETED`, `FAILED`) | `200 OK` `AudioEditJobResponse` |
 
 All endpoints require JWT authentication (`anyRequest().authenticated()`) and verify track ownership (`findByIdAndUserId`) and `MusicFileStatus.ACTIVE`.
 
@@ -67,6 +68,12 @@ All endpoints require JWT authentication (`anyRequest().authenticated()`) and ve
 enum class AudioEditSaveMode {
     OVERWRITE,
     COPY
+}
+
+enum class AudioEditJobStatus {
+    UPLOADING,
+    COMPLETED,
+    FAILED
 }
 
 data class WaveformResponse(
@@ -88,10 +95,16 @@ data class AudioEditRequest(
     val copyTitle: String? = null
 )
 
-data class AudioEditResponse(
-    val musicFile: MusicFileDto,
+data class AudioEditJobResponse(
+    val jobId: String,
+    val musicFileId: Long,
     val saveMode: AudioEditSaveMode,
-    val storageDeltaBytes: Long
+    val status: AudioEditJobStatus,
+    val renderedDurationMs: Long? = null,
+    val renderedFileSize: Long? = null,
+    val musicFile: MusicFileDto? = null,
+    val storageDeltaBytes: Long? = null,
+    val errorMessage: String? = null
 )
 ```
 

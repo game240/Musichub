@@ -32,8 +32,17 @@ class AudioEditorController(
         @AuthenticationPrincipal user: UserPrincipal,
         @PathVariable id: Long,
         @RequestBody request: AudioEditRequest
-    ): ResponseEntity<AudioEditResponse> {
-        val result = audioEditorService.editAudio(user.id, id, request)
+    ): ResponseEntity<AudioEditJobResponse> {
+        val result = audioEditorService.startEditJob(user.id, id, request)
+        return ResponseEntity.accepted().body(result)
+    }
+
+    @GetMapping("/edit-jobs/{jobId}")
+    fun getEditJobStatus(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @PathVariable jobId: String
+    ): ResponseEntity<AudioEditJobResponse> {
+        val result = audioEditorService.getEditJobStatus(user.id, jobId)
         return ResponseEntity.ok(result)
     }
 }

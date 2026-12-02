@@ -5,7 +5,6 @@ import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileDto
 import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileService
-import com.musichub.backend.domain.music.MusicFileStatus
 import com.musichub.backend.domain.music.TagSyncStatus
 import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.User
@@ -29,6 +28,7 @@ import java.io.File
 import java.io.InputStream
 import java.time.Duration
 import java.util.Optional
+import java.util.concurrent.Executor
 
 class AudioEditorServiceTest {
 
@@ -78,6 +78,11 @@ class AudioEditorServiceTest {
         return File("dummy")
     }
 
+    private fun anyInputStream(): InputStream {
+        Mockito.any(InputStream::class.java)
+        return ByteArrayInputStream(ByteArray(0))
+    }
+
     private fun anyOptions(): AudioEditRenderOptions {
         Mockito.any(AudioEditRenderOptions::class.java)
         return AudioEditRenderOptions(0L, 1000L)
@@ -104,6 +109,8 @@ class AudioEditorServiceTest {
             )
         ).willReturn(true)
 
+        val directExecutor = Executor { runnable -> runnable.run() }
+
         audioEditorService = AudioEditorService(
             musicFileRepository = musicFileRepository,
             userRepository = userRepository,
@@ -114,7 +121,8 @@ class AudioEditorServiceTest {
             stringRedisTemplate = stringRedisTemplate,
             objectMapper = objectMapper,
             systemMaxBytes = 10_000_000_000L,
-            perUserMaxBytes = 2_000_000_000L
+            perUserMaxBytes = 2_000_000_000L,
+            backgroundExecutor = directExecutor
         )
     }
 
@@ -146,7 +154,7 @@ class AudioEditorServiceTest {
     }
 
     @Test
-    fun `editAudio rejects when tagSyncStatus is SYNCING`() {
+    fun `startEditJob rejects when tagSyncStatus is SYNCING`() {
         val user = User(id = 1L, providerId = "p", email = "user@test.com")
         val musicFile = MusicFile(
             id = 10L,
@@ -161,12 +169,12 @@ class AudioEditorServiceTest {
         val request = AudioEditRequest(startMs = 1000L, endMs = 10000L, saveMode = AudioEditSaveMode.OVERWRITE)
 
         assertThrows(IllegalStateException::class.java) {
-            audioEditorService.editAudio(1L, 10L, request)
+            audioEditorService.startEditJob(1L, 10L, request)
         }
     }
 
     @Test
-    fun `editAudio rejects when rate limit exceeded`() {
+    fun `startEditJob rejects when rate limit exceeded`() {
         given(
             rateLimiterService.tryAcquire(
                 Mockito.anyString(),
@@ -178,12 +186,12 @@ class AudioEditorServiceTest {
         val request = AudioEditRequest(startMs = 0L, endMs = 5000L, gainDb = 3.0)
 
         assertThrows(RateLimitExceededException::class.java) {
-            audioEditorService.editAudio(1L, 10L, request)
+            audioEditorService.startEditJob(1L, 10L, request)
         }
     }
 
     @Test
-    fun `editAudio OVERWRITE swaps storageKey updates fileSize durationMs and deletes old object`() {
+    fun `startEditJob OVERWRITE renders synchronously and hands off UPLOADING job to background R2 upload`() {
         val user = User(id = 1L, providerId = "p", email = "user@test.com", storageUsedBytes = 5_000L)
         val musicFile = MusicFile(
             id = 10L,
@@ -226,19 +234,26 @@ class AudioEditorServiceTest {
             saveMode = AudioEditSaveMode.OVERWRITE
         )
 
-        val response = audioEditorService.editAudio(1L, 10L, request)
+        val initialResponse = audioEditorService.startEditJob(1L, 10L, request)
+        val statusResponse = audioEditorService.getEditJobStatus(1L, initialResponse.jobId)
 
-        assertEquals(AudioEditSaveMode.OVERWRITE, response.saveMode)
-        assertEquals(-2_000L, response.storageDeltaBytes)
+        assertEquals(AudioEditJobStatus.UPLOADING, initialResponse.status)
+        assertEquals(20_000L, initialResponse.renderedDurationMs)
+        assertEquals(3_000L, initialResponse.renderedFileSize)
+
+        assertEquals(AudioEditJobStatus.COMPLETED, statusResponse.status)
+        assertEquals(AudioEditSaveMode.OVERWRITE, statusResponse.saveMode)
+        assertEquals(-2_000L, statusResponse.storageDeltaBytes)
         assertEquals(3_000L, musicFile.fileSize)
         assertEquals(20_000L, musicFile.durationMs)
+        assertEquals(TagSyncStatus.SYNCED, musicFile.tagSyncStatus)
         assertEquals(3_000L, user.storageUsedBytes)
         assertNotEquals("users/1/audio/orig.mp3", musicFile.storageKey)
         verify(storageService).delete("users/1/audio/orig.mp3")
     }
 
     @Test
-    fun `editAudio COPY creates new track clones artwork and increments user storage`() {
+    fun `startEditJob COPY creates new track clones artwork and increments user storage`() {
         val user = User(id = 1L, providerId = "p", email = "user@test.com", storageUsedBytes = 5_000L)
         val source = MusicFile(
             id = 10L,
@@ -291,16 +306,73 @@ class AudioEditorServiceTest {
             copyTitle = "My Song Highlight"
         )
 
-        val response = audioEditorService.editAudio(1L, 10L, request)
+        val jobResponse = audioEditorService.startEditJob(1L, 10L, request)
+        val statusResponse = audioEditorService.getEditJobStatus(1L, jobResponse.jobId)
 
-        assertEquals(AudioEditSaveMode.COPY, response.saveMode)
-        assertEquals(2_500L, response.storageDeltaBytes)
-        assertEquals("My Song Highlight", response.musicFile.title)
-        assertEquals(15_000L, response.musicFile.durationMs)
-        assertEquals(2_500L, response.musicFile.fileSize)
-        assertEquals(true, response.musicFile.hasArtwork)
+        assertEquals(AudioEditJobStatus.UPLOADING, jobResponse.status)
+        assertEquals(AudioEditJobStatus.COMPLETED, statusResponse.status)
+        assertEquals(AudioEditSaveMode.COPY, statusResponse.saveMode)
+        assertEquals(2_500L, statusResponse.storageDeltaBytes)
+        assertEquals("My Song Highlight", statusResponse.musicFile?.title)
+        assertEquals(15_000L, statusResponse.musicFile?.durationMs)
+        assertEquals(2_500L, statusResponse.musicFile?.fileSize)
+        assertEquals(true, statusResponse.musicFile?.hasArtwork)
         assertEquals(7_500L, user.storageUsedBytes)
         verify(storageService, never()).delete("users/1/audio/orig.mp3")
+    }
+
+    @Test
+    fun `startEditJob OVERWRITE R2 upload failure restores tagSyncStatus to SYNCED and marks FAILED job`() {
+        val user = User(id = 1L, providerId = "p", email = "user@test.com")
+        val musicFile = MusicFile(
+            id = 10L,
+            user = user,
+            storageKey = "users/1/audio/orig.mp3",
+            fileName = "song.mp3",
+            fileSize = 5_000L,
+            durationMs = 60_000L,
+            tagSyncStatus = TagSyncStatus.SYNCED
+        )
+
+        given(musicFileRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(musicFile))
+        given(musicFileRepository.save(anyMusicFile())).willAnswer { it.getArgument<MusicFile>(0) }
+        given(storageService.getObject("users/1/audio/orig.mp3"))
+            .willReturn(ByteArrayInputStream("orig-audio".toByteArray()))
+        given(audioEditorEngine.probeAudio(anyFile()))
+            .willReturn(AudioProbeInfo(durationMs = 60_000L, sampleRate = 44100))
+        given(
+            audioEditorEngine.renderEditedAudio(
+                inputFile = anyFile(),
+                outputFile = anyFile(),
+                extension = eqNonNull("mp3"),
+                options = anyOptions(),
+                sourceSampleRate = Mockito.eq(44100)
+            )
+        ).willAnswer { invocation ->
+            val outFile = invocation.getArgument<File>(1)
+            outFile.writeBytes(ByteArray(3_000))
+            RenderedAudioResult(durationMs = 30_000L, fileSize = 3_000L)
+        }
+        given(
+            storageService.upload(
+                Mockito.anyString(),
+                anyInputStream(),
+                Mockito.anyLong(),
+                Mockito.anyString()
+            )
+        ).willThrow(RuntimeException("R2 upload error"))
+
+        val request = AudioEditRequest(
+            startMs = 0L,
+            endMs = 30_000L,
+            saveMode = AudioEditSaveMode.OVERWRITE
+        )
+
+        val jobResponse = audioEditorService.startEditJob(1L, 10L, request)
+        val statusResponse = audioEditorService.getEditJobStatus(1L, jobResponse.jobId)
+
+        assertEquals(AudioEditJobStatus.FAILED, statusResponse.status)
+        assertEquals(TagSyncStatus.SYNCED, musicFile.tagSyncStatus)
     }
 
     @Test

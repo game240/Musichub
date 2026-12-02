@@ -12,6 +12,7 @@ import com.musichub.backend.domain.user.UserRepository
 import com.musichub.backend.global.exception.RateLimitExceededException
 import com.musichub.backend.global.ratelimit.RateLimiterService
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
@@ -22,7 +23,9 @@ import java.nio.file.Files
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -30,6 +33,12 @@ import kotlin.math.abs
 enum class AudioEditSaveMode {
     OVERWRITE,
     COPY
+}
+
+enum class AudioEditJobStatus {
+    UPLOADING,
+    COMPLETED,
+    FAILED
 }
 
 data class WaveformResponse(
@@ -51,10 +60,56 @@ data class AudioEditRequest(
     val copyTitle: String? = null
 )
 
-data class AudioEditResponse(
-    val musicFile: MusicFileDto,
+data class AudioEditJobResponse(
+    val jobId: String,
+    val musicFileId: Long,
     val saveMode: AudioEditSaveMode,
-    val storageDeltaBytes: Long
+    val status: AudioEditJobStatus,
+    val renderedDurationMs: Long? = null,
+    val renderedFileSize: Long? = null,
+    val musicFile: MusicFileDto? = null,
+    val storageDeltaBytes: Long? = null,
+    val errorMessage: String? = null
+)
+
+private data class AudioEditJobRecord(
+    val jobId: String,
+    val userId: Long,
+    val musicFileId: Long,
+    val saveMode: AudioEditSaveMode,
+    @Volatile var status: AudioEditJobStatus,
+    val renderedDurationMs: Long? = null,
+    val renderedFileSize: Long? = null,
+    @Volatile var musicFile: MusicFileDto? = null,
+    @Volatile var storageDeltaBytes: Long? = null,
+    @Volatile var errorMessage: String? = null,
+    val createdAt: Instant = Instant.now()
+) {
+    fun toResponse(): AudioEditJobResponse = AudioEditJobResponse(
+        jobId = jobId,
+        musicFileId = musicFileId,
+        saveMode = saveMode,
+        status = status,
+        renderedDurationMs = renderedDurationMs,
+        renderedFileSize = renderedFileSize,
+        musicFile = musicFile,
+        storageDeltaBytes = storageDeltaBytes,
+        errorMessage = errorMessage
+    )
+}
+
+private data class PreparedAudioRenderContext(
+    val userId: Long,
+    val musicFileId: Long,
+    val request: AudioEditRequest,
+    val extension: String,
+    val sourceStorageKey: String,
+    val sourceMimeType: String,
+    val sourceArtworkStorageKey: String?,
+    val sourceArtworkMimeType: String?,
+    val tempDir: File,
+    val outputFile: File,
+    val rendered: RenderedAudioResult
 )
 
 private data class CachedWaveformPayload(
@@ -74,18 +129,51 @@ class AudioEditorService(
     private val objectMapper: ObjectMapper,
     private val transactionOperations: TransactionOperations = TransactionOperations.withoutTransaction(),
     @Value("\${musichub.storage.quota.system-max-bytes}") private val systemMaxBytes: Long,
-    @Value("\${musichub.storage.quota.per-user-max-bytes}") private val perUserMaxBytes: Long
+    @Value("\${musichub.storage.quota.per-user-max-bytes}") private val perUserMaxBytes: Long,
+    private val backgroundExecutor: Executor = Executor { runnable ->
+        CompletableFuture.runAsync(runnable)
+    }
 ) {
+
+    @Autowired
+    constructor(
+        musicFileRepository: MusicFileRepository,
+        userRepository: UserRepository,
+        storageService: StorageService,
+        musicFileService: MusicFileService,
+        audioEditorEngine: AudioEditorEngine,
+        rateLimiterService: RateLimiterService,
+        stringRedisTemplate: StringRedisTemplate,
+        objectMapper: ObjectMapper,
+        transactionOperations: TransactionOperations,
+        @Value("\${musichub.storage.quota.system-max-bytes}") systemMaxBytes: Long,
+        @Value("\${musichub.storage.quota.per-user-max-bytes}") perUserMaxBytes: Long
+    ) : this(
+        musicFileRepository = musicFileRepository,
+        userRepository = userRepository,
+        storageService = storageService,
+        musicFileService = musicFileService,
+        audioEditorEngine = audioEditorEngine,
+        rateLimiterService = rateLimiterService,
+        stringRedisTemplate = stringRedisTemplate,
+        objectMapper = objectMapper,
+        transactionOperations = transactionOperations,
+        systemMaxBytes = systemMaxBytes,
+        perUserMaxBytes = perUserMaxBytes,
+        backgroundExecutor = Executor { runnable -> CompletableFuture.runAsync(runnable) }
+    )
 
     private val logger = LoggerFactory.getLogger(javaClass)
     private val activeUserEdits = ConcurrentHashMap.newKeySet<Long>()
     private val renderSemaphore = Semaphore(2)
+    private val editJobs = ConcurrentHashMap<String, AudioEditJobRecord>()
 
     companion object {
         private const val DEFAULT_WAVEFORM_SAMPLES = 240
         private const val MIN_WAVEFORM_SAMPLES = 60
         private const val MAX_WAVEFORM_SAMPLES = 480
         private val WAVEFORM_CACHE_TTL = Duration.ofHours(24)
+        private val JOB_RETENTION = Duration.ofMinutes(30)
         private const val MIN_OUTPUT_DURATION_MS = 500L
         private const val MIN_GAIN_DB = -20.0
         private const val MAX_GAIN_DB = 12.0
@@ -139,7 +227,11 @@ class AudioEditorService(
         }
     }
 
-    fun editAudio(userId: Long, musicFileId: Long, request: AudioEditRequest): AudioEditResponse {
+    /**
+     * 1단계(동기): FFmpeg로 백엔드 로컬 파일에 편집 결과를 즉시 생성하고 쿼터/파라미터를 검증
+     * 2단계(비동기): 생성된 로컬 파일을 R2에 업로드하고 DB를 최종 반영
+     */
+    fun startEditJob(userId: Long, musicFileId: Long, request: AudioEditRequest): AudioEditJobResponse {
         validateBasicRequest(request)
 
         val allowed = rateLimiterService.tryAcquire(
@@ -151,118 +243,243 @@ class AudioEditorService(
             throw RateLimitExceededException("음원 편집 요청 횟수 제한(10분당 ${EDIT_RATE_LIMIT_MAX}회)을 초과했습니다. 잠시 후 다시 시도해 주세요.")
         }
 
-        val sourceFile = musicFileRepository.findByIdAndUserId(musicFileId, userId)
-            .filter { it.status == MusicFileStatus.ACTIVE }
-            .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
-
-        if (sourceFile.tagSyncStatus == TagSyncStatus.SYNCING) {
-            throw IllegalStateException("현재 태그 동기화가 진행 중인 음원은 편집할 수 없습니다. 잠시 후 다시 시도해 주세요.")
-        }
-
         if (!activeUserEdits.add(userId)) {
             throw IllegalStateException("이미 다른 음원을 편집 처리 중입니다. 완료 후 다시 시도해 주세요.")
         }
 
-        var semaphoreAcquired = false
         val tempDir = Files.createTempDirectory("musichub-edit-$musicFileId-").toFile()
-        val uploadedKeys = mutableListOf<String>()
+        var handoffToBackground = false
+        var markedSyncing = false
 
         try {
-            semaphoreAcquired = renderSemaphore.tryAcquire(30, TimeUnit.SECONDS)
-            if (!semaphoreAcquired) {
-                throw IllegalStateException("현재 서버의 음원 편집 작업이 많습니다. 잠시 후 다시 시도해 주세요.")
+            val sourceFile = musicFileRepository.findByIdAndUserId(musicFileId, userId)
+                .filter { it.status == MusicFileStatus.ACTIVE }
+                .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
+
+            if (sourceFile.tagSyncStatus == TagSyncStatus.SYNCING) {
+                throw IllegalStateException("현재 클라우드 동기화가 진행 중인 음원은 편집할 수 없습니다. 잠시 후 다시 시도해 주세요.")
+            }
+
+            if (request.saveMode == AudioEditSaveMode.COPY) {
+                validateStorageQuotas(userId, 1L)
             }
 
             val extension = resolveExtension(sourceFile.fileName)
             val inputFile = File(tempDir, "input.$extension")
             val outputFile = File(tempDir, "output.$extension")
 
-            storageService.getObject(sourceFile.storageKey).use { input ->
-                inputFile.outputStream().use { out -> input.copyTo(out) }
+            var semaphoreAcquired = false
+            val rendered: RenderedAudioResult
+            try {
+                semaphoreAcquired = renderSemaphore.tryAcquire(30, TimeUnit.SECONDS)
+                if (!semaphoreAcquired) {
+                    throw IllegalStateException("현재 서버의 음원 편집 작업이 많습니다. 잠시 후 다시 시도해 주세요.")
+                }
+
+                storageService.getObject(sourceFile.storageKey).use { input ->
+                    inputFile.outputStream().use { out -> input.copyTo(out) }
+                }
+
+                val probeInfo = audioEditorEngine.probeAudio(inputFile)
+                val effectiveEndMs = validateAgainstSourceDuration(request, probeInfo.durationMs)
+
+                val renderOptions = AudioEditRenderOptions(
+                    startMs = request.startMs,
+                    endMs = effectiveEndMs,
+                    gainDb = request.gainDb,
+                    normalize = request.normalize,
+                    fadeInMs = request.fadeInMs,
+                    fadeOutMs = request.fadeOutMs
+                )
+
+                rendered = audioEditorEngine.renderEditedAudio(
+                    inputFile = inputFile,
+                    outputFile = outputFile,
+                    extension = extension,
+                    options = renderOptions,
+                    sourceSampleRate = probeInfo.sampleRate
+                )
+            } finally {
+                if (semaphoreAcquired) {
+                    renderSemaphore.release()
+                }
+                if (inputFile.exists()) {
+                    inputFile.delete()
+                }
             }
 
-            val probeInfo = audioEditorEngine.probeAudio(inputFile)
-            val effectiveEndMs = validateAgainstSourceDuration(request, probeInfo.durationMs)
-
-            val renderOptions = AudioEditRenderOptions(
-                startMs = request.startMs,
-                endMs = effectiveEndMs,
-                gainDb = request.gainDb,
-                normalize = request.normalize,
-                fadeInMs = request.fadeInMs,
-                fadeOutMs = request.fadeOutMs
-            )
-
-            val rendered = audioEditorEngine.renderEditedAudio(
-                inputFile = inputFile,
-                outputFile = outputFile,
+            val context = PreparedAudioRenderContext(
+                userId = userId,
+                musicFileId = musicFileId,
+                request = request,
                 extension = extension,
-                options = renderOptions,
-                sourceSampleRate = probeInfo.sampleRate
+                sourceStorageKey = sourceFile.storageKey,
+                sourceMimeType = sourceFile.mimeType,
+                sourceArtworkStorageKey = sourceFile.artworkStorageKey,
+                sourceArtworkMimeType = sourceFile.artworkMimeType,
+                tempDir = tempDir,
+                outputFile = outputFile,
+                rendered = rendered
             )
 
-            val newStorageKey = "users/$userId/audio/${UUID.randomUUID()}.$extension"
-            outputFile.inputStream().use { stream ->
-                storageService.upload(newStorageKey, stream, rendered.fileSize, sourceFile.mimeType)
+            transactionOperations.execute {
+                val latest = musicFileRepository.findByIdAndUserId(musicFileId, userId)
+                    .filter { it.status == MusicFileStatus.ACTIVE }
+                    .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
+
+                if (latest.tagSyncStatus == TagSyncStatus.SYNCING) {
+                    throw IllegalStateException("현재 클라우드 동기화가 진행 중인 음원은 편집할 수 없습니다. 잠시 후 다시 시도해 주세요.")
+                }
+
+                when (request.saveMode) {
+                    AudioEditSaveMode.COPY -> validateStorageQuotas(userId, rendered.fileSize)
+                    AudioEditSaveMode.OVERWRITE -> {
+                        val deltaBytes = rendered.fileSize - latest.fileSize
+                        if (deltaBytes > 0) {
+                            validateStorageQuotas(userId, deltaBytes)
+                        }
+                        latest.tagSyncStatus = TagSyncStatus.SYNCING
+                        latest.updatedAt = Instant.now()
+                        musicFileRepository.save(latest)
+                        markedSyncing = true
+                    }
+                }
+            }
+
+            pruneExpiredJobs()
+            val jobId = UUID.randomUUID().toString()
+            val record = AudioEditJobRecord(
+                jobId = jobId,
+                userId = userId,
+                musicFileId = musicFileId,
+                saveMode = request.saveMode,
+                status = AudioEditJobStatus.UPLOADING,
+                renderedDurationMs = rendered.durationMs,
+                renderedFileSize = rendered.fileSize
+            )
+            editJobs[jobId] = record
+            val initialResponse = record.toResponse()
+
+            backgroundExecutor.execute {
+                uploadRenderedFileToR2(jobId, context)
+            }
+            handoffToBackground = true
+
+            return initialResponse
+        } catch (e: Exception) {
+            if (!handoffToBackground) {
+                if (markedSyncing) {
+                    restoreSyncStatusAfterOverwriteFailure(userId, musicFileId)
+                }
+                activeUserEdits.remove(userId)
+                tempDir.deleteRecursively()
+            }
+            throw e
+        }
+    }
+
+    fun getEditJobStatus(userId: Long, jobId: String): AudioEditJobResponse {
+        val record = editJobs[jobId]
+            ?.takeIf { it.userId == userId }
+            ?: throw NoSuchElementException("음원 편집 작업 정보를 찾을 수 없습니다.")
+        return record.toResponse()
+    }
+
+    private fun uploadRenderedFileToR2(jobId: String, context: PreparedAudioRenderContext) {
+        val record = editJobs[jobId]
+        val uploadedKeys = mutableListOf<String>()
+
+        try {
+            val newStorageKey = "users/${context.userId}/audio/${UUID.randomUUID()}.${context.extension}"
+            context.outputFile.inputStream().use { stream ->
+                storageService.upload(
+                    key = newStorageKey,
+                    inputStream = stream,
+                    contentLength = context.rendered.fileSize,
+                    mimeType = context.sourceMimeType
+                )
             }
             uploadedKeys.add(newStorageKey)
 
-            return when (request.saveMode) {
+            when (context.request.saveMode) {
                 AudioEditSaveMode.OVERWRITE -> {
                     val result = persistOverwrite(
-                        userId = userId,
-                        musicFileId = musicFileId,
-                        expectedOldKey = sourceFile.storageKey,
+                        userId = context.userId,
+                        musicFileId = context.musicFileId,
+                        expectedOldKey = context.sourceStorageKey,
                         newStorageKey = newStorageKey,
-                        rendered = rendered
+                        rendered = context.rendered
                     )
-                    // DB updated successfully: do not rollback newStorageKey, delete old key instead
                     uploadedKeys.remove(newStorageKey)
                     safeDeleteOldStorageObject(result.oldStorageKey)
-                    AudioEditResponse(
-                        musicFile = result.dto,
-                        saveMode = AudioEditSaveMode.OVERWRITE,
+                    record?.apply {
+                        musicFile = result.dto
                         storageDeltaBytes = result.deltaBytes
-                    )
+                        status = AudioEditJobStatus.COMPLETED
+                    }
                 }
 
                 AudioEditSaveMode.COPY -> {
                     val clonedArtwork = duplicateArtworkIfPresent(
-                        userId = userId,
-                        artworkKey = sourceFile.artworkStorageKey,
-                        artworkMimeType = sourceFile.artworkMimeType,
+                        userId = context.userId,
+                        artworkKey = context.sourceArtworkStorageKey,
+                        artworkMimeType = context.sourceArtworkMimeType,
                         uploadedKeys = uploadedKeys
                     )
 
                     val savedDto = persistCopy(
-                        userId = userId,
-                        sourceFileId = musicFileId,
-                        request = request,
-                        extension = extension,
+                        userId = context.userId,
+                        sourceFileId = context.musicFileId,
+                        request = context.request,
+                        extension = context.extension,
                         newStorageKey = newStorageKey,
-                        rendered = rendered,
+                        rendered = context.rendered,
                         clonedArtworkKey = clonedArtwork?.first,
                         clonedArtworkMime = clonedArtwork?.second
                     )
                     uploadedKeys.clear()
-                    AudioEditResponse(
-                        musicFile = savedDto,
-                        saveMode = AudioEditSaveMode.COPY,
-                        storageDeltaBytes = rendered.fileSize
-                    )
+                    record?.apply {
+                        musicFile = savedDto
+                        storageDeltaBytes = context.rendered.fileSize
+                        status = AudioEditJobStatus.COMPLETED
+                    }
                 }
             }
         } catch (e: Exception) {
+            logger.error(
+                "편집 음원 R2 반영 실패 (jobId={}, trackId={}): {}",
+                jobId,
+                context.musicFileId,
+                e.message,
+                e
+            )
             uploadedKeys.forEach { key ->
                 safeDeleteOldStorageObject(key)
             }
-            throw e
-        } finally {
-            if (semaphoreAcquired) {
-                renderSemaphore.release()
+            if (context.request.saveMode == AudioEditSaveMode.OVERWRITE) {
+                restoreSyncStatusAfterOverwriteFailure(context.userId, context.musicFileId)
             }
-            activeUserEdits.remove(userId)
-            tempDir.deleteRecursively()
+            record?.apply {
+                errorMessage = e.message ?: "클라우드 저장소에 음원을 반영하지 못했습니다."
+                status = AudioEditJobStatus.FAILED
+            }
+        } finally {
+            activeUserEdits.remove(context.userId)
+            context.tempDir.deleteRecursively()
+        }
+    }
+
+    private fun restoreSyncStatusAfterOverwriteFailure(userId: Long, musicFileId: Long) {
+        try {
+            transactionOperations.execute {
+                val file = musicFileRepository.findByIdAndUserId(musicFileId, userId).orElse(null)
+                if (file != null && file.tagSyncStatus == TagSyncStatus.SYNCING) {
+                    file.tagSyncStatus = TagSyncStatus.SYNCED
+                    musicFileRepository.save(file)
+                }
+            }
+        } catch (ex: Exception) {
+            logger.warn("편집 실패 후 tagSyncStatus 복원 실패 (trackId={}): {}", musicFileId, ex.message)
         }
     }
 
@@ -284,10 +501,6 @@ class AudioEditorService(
                 .filter { it.status == MusicFileStatus.ACTIVE }
                 .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
 
-            if (latestFile.tagSyncStatus == TagSyncStatus.SYNCING) {
-                throw IllegalStateException("현재 태그 동기화가 진행 중인 음원은 덮어쓸 수 없습니다.")
-            }
-
             if (latestFile.storageKey != expectedOldKey) {
                 throw IllegalStateException("편집 중 원본 파일이 변경되었습니다. 다시 시도해 주세요.")
             }
@@ -301,6 +514,7 @@ class AudioEditorService(
             latestFile.storageKey = newStorageKey
             latestFile.fileSize = rendered.fileSize
             latestFile.durationMs = rendered.durationMs
+            latestFile.tagSyncStatus = TagSyncStatus.SYNCED
             latestFile.updatedAt = Instant.now()
 
             val user = latestFile.user
@@ -469,6 +683,14 @@ class AudioEditorService(
     private fun resolveExtension(fileName: String): String {
         val ext = fileName.substringAfterLast('.', "mp3").lowercase()
         return if (ext in setOf("mp3", "m4a", "aac", "flac", "wav", "ogg")) ext else "mp3"
+    }
+
+    private fun pruneExpiredJobs() {
+        val cutoff = Instant.now().minus(JOB_RETENTION)
+        editJobs.entries.removeIf { (_, value) ->
+            value.status in listOf(AudioEditJobStatus.COMPLETED, AudioEditJobStatus.FAILED) &&
+                value.createdAt.isBefore(cutoff)
+        }
     }
 
     private fun readCachedWaveform(cacheKey: String): CachedWaveformPayload? {
