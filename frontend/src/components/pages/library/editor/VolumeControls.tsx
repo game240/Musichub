@@ -82,6 +82,7 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
           step={0.5}
           value={gainDb}
           disabled={disabled}
+          expandOnHover={false}
           onChange={onGainChange}
         />
 
@@ -105,6 +106,7 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
             step={100}
             value={Math.min(fadeInMs, effectiveMaxFadeIn)}
             disabled={disabled || effectiveMaxFadeIn === 0}
+            expandOnHover={false}
             onChange={onFadeInChange}
           />
         </div>
@@ -120,6 +122,7 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
             step={100}
             value={Math.min(fadeOutMs, effectiveMaxFadeOut)}
             disabled={disabled || effectiveMaxFadeOut === 0}
+            expandOnHover={false}
             onChange={onFadeOutChange}
           />
         </div>

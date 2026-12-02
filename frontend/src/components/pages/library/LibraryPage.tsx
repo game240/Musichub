@@ -15,7 +15,6 @@ import { TrackTableSkeleton } from './track/TrackTableSkeleton';
 import { UploadModal } from './upload/UploadModal';
 import { EditMetadataModal } from '../../organisms/EditMetadataModal';
 import { AudioEditorModal } from './editor/AudioEditorModal';
-import type { AudioEditSaveMode } from '../../../types/audioEditor';
 import { BatchActionBar } from './track/BatchActionBar';
 import { BatchEditMetadataModal } from '../../organisms/BatchEditMetadataModal';
 import { ConfirmDialog } from '../../organisms/ConfirmDialog';
@@ -38,7 +37,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
     addToQueue,
     addTracksToQueue,
     updateTrackInfo,
-    invalidateTrackAudio,
   } = usePlayerStore();
   const { user, updateStorageUsage } = useAuthStore();
 
@@ -204,25 +202,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   const handleOpenAudioEditor = (track: MusicFileDto) => {
     pause();
     setAudioEditingTrack(track);
-  };
-
-  const handleAudioEditSuccess = (
-    savedTrack: MusicFileDto,
-    saveMode: AudioEditSaveMode,
-    storageDeltaBytes: number,
-  ) => {
-    if (storageDeltaBytes !== 0) {
-      updateStorageUsage(storageDeltaBytes);
-    }
-    queryClient.invalidateQueries({ queryKey: ['music-files'] });
-    queryClient.invalidateQueries({ queryKey: ['recently-played'] });
-    queryClient.invalidateQueries({ queryKey: ['playlists'] });
-    queryClient.invalidateQueries({ queryKey: ['playlist'] });
-    queryClient.removeQueries({ queryKey: ['audio-waveform', savedTrack.id] });
-
-    if (saveMode === 'OVERWRITE') {
-      invalidateTrackAudio(savedTrack);
-    }
   };
 
   const handleDeleteConfirm = () => {
@@ -457,7 +436,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           setAudioEditingTrack(null);
         }}
         track={audioEditingTrack}
-        onSuccess={handleAudioEditSuccess}
       />
 
       {/* Single Delete Confirmation Dialog */}

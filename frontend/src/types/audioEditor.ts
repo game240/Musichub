@@ -2,6 +2,8 @@ import type { MusicFileDto } from './music';
 
 export type AudioEditSaveMode = 'OVERWRITE' | 'COPY';
 
+export type AudioEditJobStatus = 'UPLOADING' | 'COMPLETED' | 'FAILED';
+
 export interface WaveformResponse {
   musicFileId: number;
   durationMs: number;
@@ -21,8 +23,14 @@ export interface AudioEditRequest {
   copyTitle?: string;
 }
 
-export interface AudioEditResponse {
-  musicFile: MusicFileDto;
+export interface AudioEditJobResponse {
+  jobId: string;
+  musicFileId: number;
   saveMode: AudioEditSaveMode;
-  storageDeltaBytes: number;
+  status: AudioEditJobStatus;
+  renderedDurationMs?: number | null;
+  renderedFileSize?: number | null;
+  musicFile?: MusicFileDto | null;
+  storageDeltaBytes?: number | null;
+  errorMessage?: string | null;
 }

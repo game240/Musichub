@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Play, Pause, Repeat, Scissors, AlertCircle, RotateCcw } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '../../../organisms/Modal';
+import { ConfirmDialog } from '../../../organisms/ConfirmDialog';
 import { Button } from '../../../atoms/Button';
 import { Input } from '../../../atoms/Input';
 import { Spinner } from '../../../atoms/Spinner';
@@ -10,8 +11,8 @@ import { audioEditorApi } from '../../../../api/audioEditorApi';
 import type { AudioEditSaveMode } from '../../../../types/audioEditor';
 import type { MusicFileDto } from '../../../../types/music';
 import { usePlayerStore } from '../../../../stores/playerStore';
+import { useTagSyncStore } from '../../../../stores/tagSyncStore';
 import { formatBytes } from '../../../../utils/formatBytes';
-import { toast } from '../../../../stores/toastStore';
 import { WaveformTrimmer } from './WaveformTrimmer';
 import { VolumeControls } from './VolumeControls';
 import { useAudioPreview } from './useAudioPreview';
@@ -21,24 +22,25 @@ export interface AudioEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
   track: MusicFileDto | null;
-  onSuccess: (
-    savedTrack: MusicFileDto,
-    saveMode: AudioEditSaveMode,
-    storageDeltaBytes: number,
-  ) => void;
 }
 
 interface AudioEditorContentProps {
   track: MusicFileDto;
+  isSaving: boolean;
+  setIsSaving: (saving: boolean) => void;
+  onRequestOverwriteConfirm: (confirmAction: () => void) => void;
+  onCloseOverwriteConfirm: () => void;
   onClose: () => void;
-  onSuccess: (
-    savedTrack: MusicFileDto,
-    saveMode: AudioEditSaveMode,
-    storageDeltaBytes: number,
-  ) => void;
 }
 
-const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose, onSuccess }) => {
+const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
+  track,
+  isSaving,
+  setIsSaving,
+  onRequestOverwriteConfirm,
+  onCloseOverwriteConfirm,
+  onClose,
+}) => {
   const volume = usePlayerStore((s) => s.volume);
 
   const {
@@ -69,7 +71,6 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose,
   const [copyTitle, setCopyTitle] = useState(
     `${track.title?.trim() || track.fileName.replace(/\.[^/.]+$/, '')} (편집본)`,
   );
-  const [isSaving, setIsSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const preview = useAudioPreview({
@@ -123,7 +124,50 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose,
 
   const isSyncingTags = track.tagSyncStatus === 'SYNCING';
 
-  const handleSave = async (e: React.FormEvent) => {
+  const executeSave = async () => {
+    preview.pause();
+    setSubmitError(null);
+    setIsSaving(true);
+
+    const requestPayload = {
+      startMs: Math.round(startMs),
+      endMs: Math.round(endMs),
+      gainDb,
+      normalize,
+      fadeInMs: Math.round(fadeInMs),
+      fadeOutMs: Math.round(fadeOutMs),
+      saveMode,
+      copyTitle: saveMode === 'COPY' ? copyTitle.trim() || undefined : undefined,
+    };
+
+    try {
+      const job = await audioEditorApi.editAudio(track.id, requestPayload);
+      const displayTitle =
+        saveMode === 'COPY'
+          ? requestPayload.copyTitle || track.title || track.fileName
+          : track.title || track.fileName;
+
+      // Register background R2 sync task in bottom-right widget and close modal immediately
+      useTagSyncStore.getState().startAudioEditSync({
+        jobId: job.jobId,
+        musicFileId: track.id,
+        title: displayTitle,
+        saveMode,
+        request: requestPayload,
+      });
+
+      onCloseOverwriteConfirm();
+      onClose();
+    } catch (err) {
+      onCloseOverwriteConfirm();
+      const msg = extractApiErrorMessage(err, '음원 편집 저장 중 오류가 발생했습니다.');
+      setSubmitError(msg);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving || durationMs <= 0) {
       return;
@@ -134,35 +178,16 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose,
       return;
     }
 
-    preview.pause();
-    setSubmitError(null);
-    setIsSaving(true);
-
-    try {
-      const result = await audioEditorApi.editAudio(track.id, {
-        startMs: Math.round(startMs),
-        endMs: Math.round(endMs),
-        gainDb,
-        normalize,
-        fadeInMs: Math.round(fadeInMs),
-        fadeOutMs: Math.round(fadeOutMs),
-        saveMode,
-        copyTitle: saveMode === 'COPY' ? copyTitle.trim() || undefined : undefined,
+    if (saveMode === 'OVERWRITE') {
+      preview.pause();
+      setSubmitError(null);
+      onRequestOverwriteConfirm(() => {
+        void executeSave();
       });
-
-      toast.success(
-        saveMode === 'OVERWRITE'
-          ? '원본 음원이 편집 내용으로 교체되었습니다.'
-          : `"${result.musicFile.title || result.musicFile.fileName}" 사본이 저장되었습니다.`,
-      );
-      onSuccess(result.musicFile, result.saveMode, result.storageDeltaBytes);
-      onClose();
-    } catch (err) {
-      const msg = extractApiErrorMessage(err, '음원 편집 저장 중 오류가 발생했습니다.');
-      setSubmitError(msg);
-    } finally {
-      setIsSaving(false);
+      return;
     }
+
+    void executeSave();
   };
 
   return (
@@ -276,10 +301,23 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose,
               </button>
             </div>
 
-            <div className="flex items-center gap-3 text-xs font-mono text-neutral-400">
-              <span>
-                {formatMsToPreciseTime(preview.currentMs)} / {formatMsToPreciseTime(endMs)}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-full bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 text-[#a5aeff] font-medium font-mono tabular-nums">
+                선택 {formatMsToPreciseTime(selectionDurationMs)} / 전체{' '}
+                {formatMsToPreciseTime(durationMs)}
               </span>
+              {isTrimmed ? (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleRangeChange(0, durationMs)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  title="선택 구간을 전체로 되돌리기"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>구간 초기화</span>
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -388,7 +426,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose,
             isLoading={isSaving}
             disabled={isWaveformLoading || isWaveformError || !waveform || isSyncingTags}
           >
-            {saveMode === 'OVERWRITE' ? '원본 교체 저장' : '사본으로 저장'}
+            {saveMode === 'OVERWRITE' ? '원본 덮어쓰기' : '사본으로 저장'}
           </Button>
         </div>
       </div>
@@ -396,17 +434,62 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({ track, onClose,
   );
 };
 
-export const AudioEditorModal: React.FC<AudioEditorModalProps> = ({
-  isOpen,
-  onClose,
-  track,
-  onSuccess,
-}) => {
+export const AudioEditorModal: React.FC<AudioEditorModalProps> = ({ isOpen, onClose, track }) => {
+  const [isSaving, setIsSaving] = useState(false);
+  const [isOverwriteConfirmOpen, setIsOverwriteConfirmOpen] = useState(false);
+  const confirmActionRef = useRef<(() => void) | null>(null);
+
+  const handleRequestOverwriteConfirm = useCallback((action: () => void) => {
+    confirmActionRef.current = action;
+    setIsOverwriteConfirmOpen(true);
+  }, []);
+
+  const handleCloseOverwriteConfirm = useCallback(() => {
+    setIsOverwriteConfirmOpen(false);
+    confirmActionRef.current = null;
+  }, []);
+
+  const handleModalClose = useCallback(() => {
+    if (isOverwriteConfirmOpen || isSaving) {
+      return;
+    }
+    onClose();
+  }, [isOverwriteConfirmOpen, isSaving, onClose]);
+
+  const trackLabel = track?.title?.trim() || track?.fileName || '선택한 음원';
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="음원 편집" maxWidth="2xl">
-      {track ? (
-        <AudioEditorContent key={track.id} track={track} onClose={onClose} onSuccess={onSuccess} />
-      ) : null}
-    </Modal>
+    <>
+      <Modal isOpen={isOpen} onClose={handleModalClose} title="음원 편집" maxWidth="2xl">
+        {track ? (
+          <AudioEditorContent
+            key={track.id}
+            track={track}
+            isSaving={isSaving}
+            setIsSaving={setIsSaving}
+            onRequestOverwriteConfirm={handleRequestOverwriteConfirm}
+            onCloseOverwriteConfirm={handleCloseOverwriteConfirm}
+            onClose={onClose}
+          />
+        ) : null}
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={isOpen && isOverwriteConfirmOpen}
+        onClose={() => {
+          if (!isSaving) {
+            handleCloseOverwriteConfirm();
+          }
+        }}
+        onConfirm={() => {
+          confirmActionRef.current?.();
+        }}
+        title="원본 음원 덮어쓰기"
+        message={`"${trackLabel}"의 기존 원본 오디오 파일이 편집된 음원으로 영구 대체됩니다. 덮어쓴 뒤에는 이전 원본 오디오를 복구할 수 없으며, 플레이리스트와 재생 기록은 유지됩니다. 계속 진행하시겠습니까?`}
+        confirmLabel="덮어쓰기 저장"
+        cancelLabel="취소"
+        isLoading={isSaving}
+      />
+    </>
   );
 };

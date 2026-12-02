@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
 import { formatMsToPreciseTime, parseTimeToMs } from './timeFormat';
 
 export interface WaveformTrimmerProps {
@@ -261,8 +260,6 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
 
   const startPercent = durationMs > 0 ? (startMs / durationMs) * 100 : 0;
   const endPercent = durationMs > 0 ? (endMs / durationMs) * 100 : 100;
-  const selectedDurationMs = Math.max(0, endMs - startMs);
-  const isTrimmed = startMs > 20 || endMs < durationMs - 50;
 
   return (
     <div className="space-y-3">
@@ -317,9 +314,9 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
         </button>
       </div>
 
-      {/* Time Inputs & Selection Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
+      {/* Time Inputs & Live Timeline */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 items-center gap-2.5 text-xs">
+        <div className="order-2 sm:order-1 flex items-center gap-2 justify-start">
           <label className="text-neutral-400">시작</label>
           <input
             type="text"
@@ -342,26 +339,15 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="px-2.5 py-1 rounded-full bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 text-[#a5aeff] font-medium font-mono">
-            선택 {formatMsToPreciseTime(selectedDurationMs)} / 전체{' '}
-            {formatMsToPreciseTime(durationMs)}
+        <div className="order-1 sm:order-2 col-span-2 sm:col-span-1 flex items-center justify-center">
+          <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-neutral-300 font-medium font-mono tabular-nums">
+            <span className="text-white">{formatMsToPreciseTime(currentMs)}</span>
+            <span className="text-neutral-500 mx-1">/</span>
+            <span className="text-neutral-400">{formatMsToPreciseTime(durationMs)}</span>
           </span>
-          {isTrimmed ? (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => onRangeChange(0, durationMs)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
-              title="구간 초기화"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>전체</span>
-            </button>
-          ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="order-3 flex items-center gap-2 justify-end">
           <label className="text-neutral-400">종료</label>
           <input
             type="text"
