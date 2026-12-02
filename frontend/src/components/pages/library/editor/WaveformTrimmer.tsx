@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Minus, Plus, ZoomIn } from 'lucide-react';
 import { formatMsToPreciseTime, parseTimeToMs } from './timeFormat';
 
 export interface WaveformTrimmerProps {
@@ -15,6 +16,7 @@ export interface WaveformTrimmerProps {
 }
 
 const MIN_SELECTION_MS = 500;
+const ZOOM_LEVELS: (1 | 2 | 4)[] = [1, 2, 4];
 type DragTarget = 'start' | 'end' | 'playhead' | null;
 
 export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
@@ -29,9 +31,11 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
   onRangeChange,
   onSeekMs,
 }) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget>(null);
+  const [zoom, setZoom] = useState<1 | 2 | 4>(1);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 128 });
   const [editingField, setEditingField] = useState<'start' | 'end' | null>(null);
   const [draftTimeValue, setDraftTimeValue] = useState('');
@@ -53,7 +57,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [zoom]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -94,8 +98,8 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
       ctx.fillRect(endX, 0, width - endX, height);
     }
 
-    // 3. Draw mirrored waveform bars
-    const barCount = Math.max(1, Math.min(peaks.length, Math.floor(width / 3)));
+    // 3. Draw mirrored waveform bars (increases bar resolution proportionally when zoomed)
+    const barCount = Math.max(1, Math.min(peaks.length, Math.floor(width / 2.5)));
     const barGap = 1.5;
     const step = width / barCount;
     const barWidth = Math.max(1.5, step - barGap);
@@ -234,6 +238,58 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
     setDragTarget(null);
   };
 
+  const nudgeStart = (deltaMs: number) => {
+    if (disabled || durationMs <= 0) {
+      return;
+    }
+    const nextStart = Math.max(0, Math.min(endMs - MIN_SELECTION_MS, startMs + deltaMs));
+    onRangeChange(nextStart, endMs);
+  };
+
+  const nudgeEnd = (deltaMs: number) => {
+    if (disabled || durationMs <= 0) {
+      return;
+    }
+    const nextEnd = Math.min(durationMs, Math.max(startMs + MIN_SELECTION_MS, endMs + deltaMs));
+    onRangeChange(startMs, nextEnd);
+  };
+
+  const handleHandleKeyDown = (target: 'start' | 'end', e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 1000 : 100;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (target === 'start') {
+        nudgeStart(-step);
+      } else {
+        nudgeEnd(-step);
+      }
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (target === 'start') {
+        nudgeStart(step);
+      } else {
+        nudgeEnd(step);
+      }
+    }
+  };
+
+  const handleZoomChange = (nextZoom: 1 | 2 | 4) => {
+    setZoom(nextZoom);
+    requestAnimationFrame(() => {
+      const scroller = scrollRef.current;
+      if (!scroller || durationMs <= 0) {
+        return;
+      }
+      if (nextZoom === 1) {
+        scroller.scrollLeft = 0;
+        return;
+      }
+      const focusRatio = Math.max(0, Math.min(1, currentMs / durationMs));
+      const fullWidth = scroller.clientWidth * nextZoom;
+      scroller.scrollLeft = Math.max(0, focusRatio * fullWidth - scroller.clientWidth / 2);
+    });
+  };
+
   const commitStartInput = () => {
     const parsed = parseTimeToMs(draftTimeValue);
     setEditingField(null);
@@ -263,80 +319,133 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Waveform Canvas + Interactive Trim Handles */}
-      <div
-        ref={containerRef}
-        onPointerDown={handleTrackPointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        className="relative h-32 w-full rounded-xl bg-[#08090a] border border-white/[0.08] overflow-hidden select-none touch-none cursor-crosshair"
-      >
-        <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
-
-        {/* Active Selection Top/Bottom Border */}
-        <div
-          className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
-          style={{
-            left: `${startPercent}%`,
-            width: `${Math.max(0, endPercent - startPercent)}%`,
-          }}
-        />
-
-        {/* Start Trim Handle */}
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label="시작 구간 핸들"
-          onPointerDown={(e) => handleHandlePointerDown('start', e)}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
-          style={{ left: `${startPercent}%` }}
-        >
-          <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
-        </button>
-
-        {/* End Trim Handle */}
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label="종료 구간 핸들"
-          onPointerDown={(e) => handleHandlePointerDown('end', e)}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
-          style={{ left: `${endPercent}%` }}
-        >
-          <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
-        </button>
+      {/* Zoom Toolbar */}
+      <div className="flex items-center justify-between text-[11px] text-neutral-400">
+        <span>파형을 클릭해 이동하거나 핸들을 드래그해 구간을 조절하세요</span>
+        <div className="flex items-center gap-1">
+          <ZoomIn className="w-3.5 h-3.5 text-neutral-500 mr-0.5" />
+          {ZOOM_LEVELS.map((level) => (
+            <button
+              key={level}
+              type="button"
+              disabled={disabled}
+              onClick={() => handleZoomChange(level)}
+              className={`px-2 py-0.5 rounded-md font-mono transition-colors cursor-pointer ${
+                zoom === level
+                  ? 'bg-[#5e6ad2]/25 text-[#a5aeff] border border-[#5e6ad2]/40'
+                  : 'bg-white/[0.03] text-neutral-400 border border-white/[0.06] hover:text-white'
+              }`}
+            >
+              {level}x
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Time Inputs & Live Timeline */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 items-center gap-2.5 text-xs">
-        <div className="order-2 sm:order-1 flex items-center gap-2 justify-start">
-          <label className="text-neutral-400">시작</label>
-          <input
-            type="text"
-            value={startInputValue}
-            disabled={disabled}
-            onFocus={() => {
-              setEditingField('start');
-              setDraftTimeValue(formatMsToPreciseTime(startMs));
+      {/* Scrollable Zoomed Waveform Canvas + Interactive Trim Handles */}
+      <div
+        ref={scrollRef}
+        className="w-full overflow-x-auto rounded-xl bg-[#08090a] border border-white/[0.08]"
+      >
+        <div
+          ref={containerRef}
+          onPointerDown={handleTrackPointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          style={{ width: `${zoom * 100}%` }}
+          className="relative h-32 min-w-full overflow-hidden select-none touch-none cursor-crosshair"
+        >
+          <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+
+          {/* Active Selection Top/Bottom Border */}
+          <div
+            className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
+            style={{
+              left: `${startPercent}%`,
+              width: `${Math.max(0, endPercent - startPercent)}%`,
             }}
-            onChange={(e) => setDraftTimeValue(e.target.value)}
-            onBlur={commitStartInput}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-            className="w-20 px-2 py-1 rounded-md bg-white/[0.04] border border-white/[0.1] text-neutral-100 font-mono text-center focus:outline-none focus:border-[#5e6ad2]"
-            aria-label="시작 시간"
           />
+
+          {/* Start Trim Handle */}
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label="시작 구간 핸들"
+            onPointerDown={(e) => handleHandlePointerDown('start', e)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onKeyDown={(e) => handleHandleKeyDown('start', e)}
+            className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+            style={{ left: `${startPercent}%` }}
+          >
+            <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+          </button>
+
+          {/* End Trim Handle */}
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label="종료 구간 핸들"
+            onPointerDown={(e) => handleHandlePointerDown('end', e)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onKeyDown={(e) => handleHandleKeyDown('end', e)}
+            className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+            style={{ left: `${endPercent}%` }}
+          >
+            <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+          </button>
+        </div>
+      </div>
+
+      {/* Time Inputs (with 0.1s nudge) & Live Timeline */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 items-center gap-2.5 text-xs">
+        <div className="order-2 sm:order-1 flex items-center gap-1.5 justify-start">
+          <label className="text-neutral-400">시작</label>
+          <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
+            <button
+              type="button"
+              disabled={disabled || startMs <= 0}
+              onClick={(e) => nudgeStart(e.shiftKey ? -1000 : -100)}
+              title="시작 시간 0.1초 당기기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="시작 시간 0.1초 감소"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="text"
+              value={startInputValue}
+              disabled={disabled}
+              onFocus={() => {
+                setEditingField('start');
+                setDraftTimeValue(formatMsToPreciseTime(startMs));
+              }}
+              onChange={(e) => setDraftTimeValue(e.target.value)}
+              onBlur={commitStartInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              aria-label="시작 시간"
+            />
+            <button
+              type="button"
+              disabled={disabled || startMs >= endMs - MIN_SELECTION_MS}
+              onClick={(e) => nudgeStart(e.shiftKey ? 1000 : 100)}
+              title="시작 시간 0.1초 밀기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="시작 시간 0.1초 증가"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
         </div>
 
         <div className="order-1 sm:order-2 col-span-2 sm:col-span-1 flex items-center justify-center">
@@ -347,27 +456,49 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
           </span>
         </div>
 
-        <div className="order-3 flex items-center gap-2 justify-end">
+        <div className="order-3 flex items-center gap-1.5 justify-end">
           <label className="text-neutral-400">종료</label>
-          <input
-            type="text"
-            value={endInputValue}
-            disabled={disabled}
-            onFocus={() => {
-              setEditingField('end');
-              setDraftTimeValue(formatMsToPreciseTime(endMs));
-            }}
-            onChange={(e) => setDraftTimeValue(e.target.value)}
-            onBlur={commitEndInput}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-            className="w-20 px-2 py-1 rounded-md bg-white/[0.04] border border-white/[0.1] text-neutral-100 font-mono text-center focus:outline-none focus:border-[#5e6ad2]"
-            aria-label="종료 시간"
-          />
+          <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
+            <button
+              type="button"
+              disabled={disabled || endMs <= startMs + MIN_SELECTION_MS}
+              onClick={(e) => nudgeEnd(e.shiftKey ? -1000 : -100)}
+              title="종료 시간 0.1초 당기기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="종료 시간 0.1초 감소"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="text"
+              value={endInputValue}
+              disabled={disabled}
+              onFocus={() => {
+                setEditingField('end');
+                setDraftTimeValue(formatMsToPreciseTime(endMs));
+              }}
+              onChange={(e) => setDraftTimeValue(e.target.value)}
+              onBlur={commitEndInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              aria-label="종료 시간"
+            />
+            <button
+              type="button"
+              disabled={disabled || endMs >= durationMs}
+              onClick={(e) => nudgeEnd(e.shiftKey ? 1000 : 100)}
+              title="종료 시간 0.1초 밀기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="종료 시간 0.1초 증가"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
