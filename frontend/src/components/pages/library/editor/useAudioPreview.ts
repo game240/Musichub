@@ -40,7 +40,9 @@ export function useAudioPreview({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
+  const limiterNodeRef = useRef<DynamicsCompressorNode | null>(null);
   const rafRef = useRef<number | null>(null);
+  const endStopTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCorsFallbackRef = useRef(false);
 
   const startMsRef = useRef(startMs);
@@ -113,6 +115,10 @@ export function useAudioPreview({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (endStopTimeoutRef.current !== null) {
+      clearTimeout(endStopTimeoutRef.current);
+      endStopTimeoutRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
@@ -129,6 +135,7 @@ export function useAudioPreview({
         audioCtxRef.current = null;
       }
       gainNodeRef.current = null;
+      limiterNodeRef.current = null;
       isCorsFallbackRef.current = false;
     };
 
@@ -161,8 +168,24 @@ export function useAudioPreview({
             const ctx = new AudioCtx();
             const source = ctx.createMediaElementSource(audio);
             const gainNode = ctx.createGain();
-            source.connect(gainNode);
-            gainNode.connect(ctx.destination);
+
+            // Match backend FFmpeg alimiter (limit=0.98 ~ -0.175dB) to prevent harsh digital clipping on +dB preview
+            if (typeof ctx.createDynamicsCompressor === 'function') {
+              const limiter = ctx.createDynamicsCompressor();
+              limiter.threshold.value = -0.2;
+              limiter.knee.value = 0;
+              limiter.ratio.value = 20;
+              limiter.attack.value = 0.003;
+              limiter.release.value = 0.05;
+              source.connect(gainNode);
+              gainNode.connect(limiter);
+              limiter.connect(ctx.destination);
+              limiterNodeRef.current = limiter;
+            } else {
+              source.connect(gainNode);
+              gainNode.connect(ctx.destination);
+            }
+
             audioCtxRef.current = ctx;
             gainNodeRef.current = gainNode;
             isCorsFallbackRef.current = false;
@@ -229,6 +252,25 @@ export function useAudioPreview({
     applyGainAtPosition(currentMs);
   }, [gainDb, fadeInMs, fadeOutMs, baseVolume, applyGainAtPosition, currentMs]);
 
+  const finishAtEndBoundary = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    if (isLoopingRef.current) {
+      audio.currentTime = startMsRef.current / 1000;
+      setRawCurrentMs(startMsRef.current);
+      applyGainAtPosition(startMsRef.current);
+      return;
+    }
+
+    audio.pause();
+    audio.currentTime = startMsRef.current / 1000;
+    setRawCurrentMs(startMsRef.current);
+    setIsPlaying(false);
+    stopLoop();
+  }, [applyGainAtPosition, stopLoop]);
+
   const startMonitorLoop = useCallback(() => {
     stopLoop();
     const tick = () => {
@@ -238,19 +280,25 @@ export function useAudioPreview({
       }
 
       const posMs = audio.currentTime * 1000;
-      if (posMs >= endMsRef.current) {
-        if (isLoopingRef.current) {
-          audio.currentTime = startMsRef.current / 1000;
-          setRawCurrentMs(startMsRef.current);
-          applyGainAtPosition(startMsRef.current);
-        } else {
-          audio.pause();
-          audio.currentTime = startMsRef.current / 1000;
-          setRawCurrentMs(startMsRef.current);
-          setIsPlaying(false);
-          stopLoop();
+      const remainingMs = endMsRef.current - posMs;
+
+      if (remainingMs <= 0) {
+        finishAtEndBoundary();
+        if (!isLoopingRef.current) {
           return;
         }
+      } else if (remainingMs <= 22 && !isLoopingRef.current && endStopTimeoutRef.current === null) {
+        // Schedule sub-frame stop right at endMs to avoid ~16ms rAF overshoot
+        setRawCurrentMs(posMs);
+        applyGainAtPosition(posMs);
+        endStopTimeoutRef.current = setTimeout(
+          () => {
+            endStopTimeoutRef.current = null;
+            finishAtEndBoundary();
+          },
+          Math.max(0, remainingMs),
+        );
+        return;
       } else {
         setRawCurrentMs(posMs);
         applyGainAtPosition(posMs);
@@ -259,7 +307,7 @@ export function useAudioPreview({
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [applyGainAtPosition, stopLoop]);
+  }, [applyGainAtPosition, finishAtEndBoundary, stopLoop]);
 
   const pause = useCallback(() => {
     if (audioRef.current) {
@@ -281,6 +329,39 @@ export function useAudioPreview({
     [applyGainAtPosition],
   );
 
+  const startPlaybackFrom = useCallback(
+    async (targetMs: number) => {
+      const audio = audioRef.current;
+      if (!audio || !previewUrl) {
+        return;
+      }
+
+      setErrorState(null);
+      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        try {
+          await audioCtxRef.current.resume();
+        } catch {
+          // Ignore resume failure
+        }
+      }
+
+      const clamped = Math.max(startMsRef.current, Math.min(endMsRef.current, targetMs));
+      audio.currentTime = clamped / 1000;
+      setRawCurrentMs(clamped);
+      applyGainAtPosition(clamped);
+
+      try {
+        await audio.play();
+        setIsPlaying(true);
+        startMonitorLoop();
+      } catch {
+        setIsPlaying(false);
+        setErrorState({ url: previewUrl, message: '미리듣기 재생을 시작할 수 없습니다.' });
+      }
+    },
+    [applyGainAtPosition, previewUrl, startMonitorLoop],
+  );
+
   const togglePlay = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !previewUrl) {
@@ -292,31 +373,11 @@ export function useAudioPreview({
       return;
     }
 
-    setErrorState(null);
-    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-      try {
-        await audioCtxRef.current.resume();
-      } catch {
-        // Ignore resume failure
-      }
-    }
-
     const posMs = audio.currentTime * 1000;
-    if (posMs < startMsRef.current || posMs >= endMsRef.current - 50) {
-      audio.currentTime = startMsRef.current / 1000;
-      setRawCurrentMs(startMsRef.current);
-    }
-    applyGainAtPosition(audio.currentTime * 1000);
-
-    try {
-      await audio.play();
-      setIsPlaying(true);
-      startMonitorLoop();
-    } catch {
-      setIsPlaying(false);
-      setErrorState({ url: previewUrl, message: '미리듣기 재생을 시작할 수 없습니다.' });
-    }
-  }, [applyGainAtPosition, pause, previewUrl, startMonitorLoop]);
+    const targetMs =
+      posMs < startMsRef.current || posMs >= endMsRef.current - 50 ? startMsRef.current : posMs;
+    await startPlaybackFrom(targetMs);
+  }, [pause, previewUrl, startPlaybackFrom]);
 
   const toggleLoop = useCallback(() => {
     setIsLooping((prev) => !prev);
