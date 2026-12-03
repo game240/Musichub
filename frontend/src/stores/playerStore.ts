@@ -212,31 +212,62 @@ const prefetchNextTrackFromState = (state: {
 // Monotonically increasing counter to prevent race conditions during rapid track skipping
 let playSequenceCounter = 0;
 
+const PLAYBACK_SYNC_DEBOUNCE_MS = 2500;
+const PLAYBACK_SYNC_INTERVAL_MS = 10_000;
+const PAUSE_SYNC_DEDUP_MS = 200;
+
 let volumeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let playbackDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPlaybackSyncAt = 0;
+let lastPauseFlushAt = 0;
+let hasPendingPlaybackSync = false;
+
+const buildPlaybackPayload = () => {
+  const state = usePlayerStore.getState();
+  const activeTimeSec = audioElement.readyState >= 1 ? audioElement.currentTime : state.currentTime;
+  return {
+    currentTrackId: state.currentTrack?.id ?? null,
+    queueTrackIds: state.queue.map((t) => t.id),
+    shuffledTrackIds: state.shuffledQueue.map((t) => t.id),
+    queueIndex: state.queueIndex,
+    isShuffle: state.isShuffle,
+    repeatMode: state.repeatMode,
+    currentPositionMs: Math.max(0, Math.round(activeTimeSec * 1000)),
+  };
+};
+
+const flushPlaybackSyncNow = (options?: { keepalive?: boolean }) => {
+  if (playbackDebounceTimer) {
+    clearTimeout(playbackDebounceTimer);
+    playbackDebounceTimer = null;
+  }
+  hasPendingPlaybackSync = false;
+  lastPlaybackSyncAt = Date.now();
+
+  if (!userApi.isLoggedIn()) {
+    return;
+  }
+
+  const payload = buildPlaybackPayload();
+  if (options?.keepalive) {
+    playbackApi.flushPlaybackStateKeepalive(payload);
+    return;
+  }
+
+  playbackApi.updatePlaybackState(payload).catch((err) => {
+    console.error('Failed to sync playback state to server:', err);
+  });
+};
 
 const schedulePlaybackSync = () => {
   if (playbackDebounceTimer) {
     clearTimeout(playbackDebounceTimer);
   }
+  hasPendingPlaybackSync = true;
   playbackDebounceTimer = setTimeout(() => {
-    if (userApi.isLoggedIn()) {
-      const state = usePlayerStore.getState();
-      playbackApi
-        .updatePlaybackState({
-          currentTrackId: state.currentTrack?.id ?? null,
-          queueTrackIds: state.queue.map((t) => t.id),
-          shuffledTrackIds: state.shuffledQueue.map((t) => t.id),
-          queueIndex: state.queueIndex,
-          isShuffle: state.isShuffle,
-          repeatMode: state.repeatMode,
-          currentPositionMs: Math.round(state.currentTime * 1000),
-        })
-        .catch((err) => {
-          console.error('Failed to sync playback state to server:', err);
-        });
-    }
-  }, 2500);
+    playbackDebounceTimer = null;
+    flushPlaybackSyncNow();
+  }, PLAYBACK_SYNC_DEBOUNCE_MS);
 };
 
 // Media Session API helpers
@@ -470,6 +501,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           }
         }
       }
+
+      // 4. Periodic 10-second timeline snapshot during active playback
+      if (
+        userApi.isLoggedIn() &&
+        get().currentTrack &&
+        Date.now() - lastPlaybackSyncAt >= PLAYBACK_SYNC_INTERVAL_MS
+      ) {
+        flushPlaybackSyncNow();
+      }
     }
   });
 
@@ -496,6 +536,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   audioElement.addEventListener('playing', () => {
     // Audio frames actively rendering into hardware: anchor OS position state with accurate timestamp
     set({ isPlaying: true, isLoading: false });
+    lastPlaybackSyncAt = Date.now();
     syncMediaSessionPlaybackState(true);
     resetMediaSessionSync();
     syncMediaSessionPosition(true);
@@ -515,6 +556,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     set({ isPlaying: false });
     syncMediaSessionPlaybackState(false);
     syncMediaSessionPosition(true);
+    if (
+      !audioElement.ended &&
+      get().currentTrack &&
+      Date.now() - lastPauseFlushAt > PAUSE_SYNC_DEDUP_MS
+    ) {
+      lastPauseFlushAt = Date.now();
+      flushPlaybackSyncNow();
+    }
   });
 
   audioElement.addEventListener('seeked', () => {
@@ -782,7 +831,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       if (isPlaying) {
-        audioElement.pause();
+        get().pause();
       } else if (!streamUrl || !audioElement.src) {
         void get().playTrack(currentTrack, {
           targetIndex: Math.max(0, queueIndex),
@@ -797,7 +846,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     pause: () => {
       audioElement.pause();
-      schedulePlaybackSync();
+      lastPauseFlushAt = Date.now();
+      flushPlaybackSyncNow();
     },
 
     resume: () => {
@@ -823,6 +873,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       audioElement.currentTime = timeInSeconds;
       set({ currentTime: timeInSeconds });
       syncMediaSessionPosition(true);
+      schedulePlaybackSync();
     },
 
     setVolume: (volume: number) => {
@@ -865,6 +916,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
+      lastPlaybackSyncAt = Date.now();
       const posSeconds = state.currentPositionMs / 1000;
       set({
         currentTrack: state.currentTrack,
@@ -1167,9 +1219,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     clearQueue: () => {
       playSequenceCounter++;
-      audioElement.pause();
-      audioElement.currentTime = 0;
-      syncMediaSessionMetadata(null);
       set({
         currentTrack: null,
         streamUrl: null,
@@ -1184,6 +1233,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         currentTime: 0,
         duration: 0,
       });
+      audioElement.pause();
+      audioElement.currentTime = 0;
+      syncMediaSessionMetadata(null);
       schedulePlaybackSync();
     },
 
@@ -1290,3 +1342,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
   };
 });
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const flushOnBackgroundOrExit = () => {
+    const state = usePlayerStore.getState();
+    if (!userApi.isLoggedIn() || !state.currentTrack) {
+      return;
+    }
+    if (state.isPlaying || hasPendingPlaybackSync) {
+      flushPlaybackSyncNow({ keepalive: true });
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushOnBackgroundOrExit();
+    }
+  });
+
+  window.addEventListener('pagehide', flushOnBackgroundOrExit);
+}

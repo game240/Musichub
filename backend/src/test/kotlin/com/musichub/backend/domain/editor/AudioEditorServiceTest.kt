@@ -1,6 +1,5 @@
 package com.musichub.backend.domain.editor
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileDto
 import com.musichub.backend.domain.music.MusicFileRepository
@@ -18,11 +17,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.never
+import org.mockito.BDDMockito.times
 import org.mockito.BDDMockito.verify
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
-import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -38,11 +36,7 @@ class AudioEditorServiceTest {
     private lateinit var musicFileService: MusicFileService
     private lateinit var audioEditorEngine: AudioEditorEngine
     private lateinit var rateLimiterService: RateLimiterService
-    private lateinit var stringRedisTemplate: StringRedisTemplate
-    private lateinit var valueOperations: ValueOperations<String, String>
     private lateinit var audioEditorService: AudioEditorService
-
-    private val objectMapper = ObjectMapper().findAndRegisterModules()
 
     private val dummyUser = User(id = 1L, providerId = "d", email = "d@test.com")
     private val dummyMusicFile = MusicFile(
@@ -88,7 +82,6 @@ class AudioEditorServiceTest {
         return AudioEditRenderOptions(0L, 1000L)
     }
 
-    @Suppress("UNCHECKED_CAST")
     @BeforeEach
     fun setUp() {
         musicFileRepository = mock(MusicFileRepository::class.java)
@@ -97,10 +90,7 @@ class AudioEditorServiceTest {
         musicFileService = mock(MusicFileService::class.java)
         audioEditorEngine = mock(AudioEditorEngine::class.java)
         rateLimiterService = mock(RateLimiterService::class.java)
-        stringRedisTemplate = mock(StringRedisTemplate::class.java)
-        valueOperations = mock(ValueOperations::class.java) as ValueOperations<String, String>
 
-        given(stringRedisTemplate.opsForValue()).willReturn(valueOperations)
         given(
             rateLimiterService.tryAcquire(
                 Mockito.anyString(),
@@ -118,8 +108,6 @@ class AudioEditorServiceTest {
             musicFileService = musicFileService,
             audioEditorEngine = audioEditorEngine,
             rateLimiterService = rateLimiterService,
-            stringRedisTemplate = stringRedisTemplate,
-            objectMapper = objectMapper,
             systemMaxBytes = 10_000_000_000L,
             perUserMaxBytes = 2_000_000_000L,
             backgroundExecutor = directExecutor
@@ -127,7 +115,7 @@ class AudioEditorServiceTest {
     }
 
     @Test
-    fun `getWaveform returns cached waveform without downloading from R2`() {
+    fun `getWaveform returns cached waveform without downloading from R2 on subsequent call`() {
         val user = User(id = 1L, providerId = "p", email = "user@test.com")
         val musicFile = MusicFile(
             id = 10L,
@@ -141,16 +129,19 @@ class AudioEditorServiceTest {
         given(musicFileRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(musicFile))
         given(storageService.generatePresignedGetUrl("users/1/audio/orig.mp3"))
             .willReturn("https://r2.example.com/orig.mp3")
-        given(valueOperations.get("waveform:users/1/audio/orig.mp3:240"))
-            .willReturn("""{"durationMs":120000,"peaks":[0.2,0.8,0.5]}""")
+        given(storageService.getObject("users/1/audio/orig.mp3"))
+            .willAnswer { ByteArrayInputStream(byteArrayOf(1, 2, 3)) }
+        given(audioEditorEngine.extractWaveformPeaks(anyFile(), eqNonNull(240)))
+            .willReturn(WaveformAnalysisResult(durationMs = 120_000L, peaks = listOf(0.2f, 0.8f, 0.5f)))
 
-        val result = audioEditorService.getWaveform(1L, 10L, 240)
+        val first = audioEditorService.getWaveform(1L, 10L, 240)
+        val second = audioEditorService.getWaveform(1L, 10L, 240)
 
-        assertEquals(10L, result.musicFileId)
-        assertEquals(120_000L, result.durationMs)
-        assertEquals(listOf(0.2f, 0.8f, 0.5f), result.peaks)
-        assertEquals("https://r2.example.com/orig.mp3", result.previewUrl)
-        verify(storageService, never()).getObject("users/1/audio/orig.mp3")
+        assertEquals(10L, first.musicFileId)
+        assertEquals(120_000L, second.durationMs)
+        assertEquals(listOf(0.2f, 0.8f, 0.5f), second.peaks)
+        assertEquals("https://r2.example.com/orig.mp3", second.previewUrl)
+        verify(storageService, times(1)).getObject("users/1/audio/orig.mp3")
     }
 
     @Test
