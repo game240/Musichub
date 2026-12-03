@@ -7,6 +7,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import java.time.Instant
+import java.util.concurrent.TimeoutException
 
 data class ErrorResponse(
     val status: Int,
@@ -99,6 +100,18 @@ class GlobalExceptionHandler {
                     message = e.message
                 )
             )
+    }
+
+    @ExceptionHandler(TimeoutException::class)
+    fun handleTimeoutException(e: TimeoutException): ResponseEntity<ErrorResponse> {
+        logger.warn("작업 처리 시간 초과: {}", e.message)
+        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(
+            ErrorResponse(
+                status = HttpStatus.GATEWAY_TIMEOUT.value(),
+                error = "Gateway Timeout",
+                message = e.message ?: "요청 처리 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."
+            )
+        )
     }
 
     @ExceptionHandler(Exception::class)
