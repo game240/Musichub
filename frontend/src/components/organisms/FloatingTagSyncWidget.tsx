@@ -1,10 +1,53 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, AlertCircle, X, RotateCcw } from 'lucide-react';
-import { useTagSyncStore } from '../../stores/tagSyncStore';
+import { useTagSyncStore, type TagSyncTask } from '../../stores/tagSyncStore';
+import type { AudioEditJobResponse } from '../../types/audioEditor';
 import { Spinner } from '../atoms/Spinner';
 
+const getStatusMessage = (task: TagSyncTask): string => {
+  if (task.kind === 'audio-edit') {
+    if (task.status === 'syncing') {
+      return '클라우드 저장소에 반영 중...';
+    }
+    if (task.status === 'completed') {
+      return task.saveMode === 'OVERWRITE'
+        ? '원본 음원 클라우드 반영 완료'
+        : '편집본 사본 클라우드 저장 완료';
+    }
+    return task.errorMessage || '음원 편집 반영 중 오류 발생';
+  }
+
+  if (task.status === 'syncing') {
+    return '클라우드 오디오 파일 태그 동기화 중...';
+  }
+  if (task.status === 'completed') {
+    return '클라우드 파일 태그 동기화 완료';
+  }
+  return task.errorMessage || '동기화 중 오류 발생';
+};
+
 export const FloatingTagSyncWidget: React.FC = () => {
+  const queryClient = useQueryClient();
   const { tasks, retrySync, removeTask } = useTagSyncStore();
+
+  useEffect(() => {
+    const handleAudioEditCompleted = (event: Event) => {
+      const detail = (event as CustomEvent<AudioEditJobResponse>).detail;
+      queryClient.invalidateQueries({ queryKey: ['music-files'] });
+      queryClient.invalidateQueries({ queryKey: ['recently-played'] });
+      queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      queryClient.invalidateQueries({ queryKey: ['playlist'] });
+      if (detail?.musicFileId) {
+        queryClient.removeQueries({ queryKey: ['audio-waveform', detail.musicFileId] });
+      }
+    };
+
+    window.addEventListener('musichub:audio-edit-completed', handleAudioEditCompleted);
+    return () => {
+      window.removeEventListener('musichub:audio-edit-completed', handleAudioEditCompleted);
+    };
+  }, [queryClient]);
 
   if (tasks.length === 0) {
     return null;
@@ -43,11 +86,7 @@ export const FloatingTagSyncWidget: React.FC = () => {
               <p className="text-xs font-medium text-neutral-200 truncate">
                 {task.title || '음원 파일'}
               </p>
-              <p className="text-[11px] text-neutral-400 truncate">
-                {isSyncing && '클라우드 오디오 파일 태그 동기화 중...'}
-                {isCompleted && '클라우드 파일 태그 동기화 완료'}
-                {isError && (task.errorMessage || '동기화 중 오류 발생')}
-              </p>
+              <p className="text-[11px] text-neutral-400 truncate">{getStatusMessage(task)}</p>
             </div>
 
             {/* Action buttons */}
@@ -57,7 +96,7 @@ export const FloatingTagSyncWidget: React.FC = () => {
                   type="button"
                   onClick={() => retrySync(task.id)}
                   className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-200 hover:text-white bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 rounded-md transition-colors cursor-pointer"
-                  title="태그 재동기화 시도"
+                  title="재동기화 시도"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>재시도</span>

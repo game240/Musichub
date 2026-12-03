@@ -19,6 +19,8 @@ import org.mockito.Mockito
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.transaction.annotation.Transactional
 import java.io.File
 import java.time.Instant
 import java.util.*
@@ -189,7 +191,7 @@ class ExtractionServiceTest {
     @DisplayName("작업이 시작 전 취소된 경우 미디어 추출 프로세스를 시작하지 않고 즉시 종료")
     fun `processJobAsync aborts before execution when job is already cancelled`() {
         val job = ExtractionJob(id = 30L, user = testUser, sourceUrl = "https://youtube.com/watch?v=123", status = ExtractionJobStatus.CANCELLED)
-        given(extractionJobRepository.findById(30L)).willReturn(Optional.of(job))
+        given(extractionJobRepository.findWithUserById(30L)).willReturn(Optional.of(job))
         given(extractionJobRepository.findStatusById(30L)).willReturn(Optional.of(ExtractionJobStatus.CANCELLED))
 
         extractionService.processJobAsync(30L)
@@ -201,7 +203,7 @@ class ExtractionServiceTest {
     @DisplayName("추출 완료 저장 시점에 작업이 이미 취소되어 있으면 MusicFile을 롤백하고 COMPLETED로 덮어쓰지 않는다")
     fun `processJobAsync rolls back and leaves job cancelled when updateCompletedIfActive returns 0`() {
         val job = ExtractionJob(id = 40L, user = testUser, sourceUrl = "https://youtube.com/watch?v=123", status = ExtractionJobStatus.DOWNLOADING)
-        given(extractionJobRepository.findById(40L)).willReturn(Optional.of(job))
+        given(extractionJobRepository.findWithUserById(40L)).willReturn(Optional.of(job))
         given(extractionJobRepository.findStatusById(40L)).willReturn(Optional.of(ExtractionJobStatus.DOWNLOADING))
 
         val dummyAudioFile = File.createTempFile("test-audio", ".mp3").apply {
@@ -246,5 +248,20 @@ class ExtractionServiceTest {
         // 저장된 musicFile이 롤백(삭제)되어야 하고 R2 오디오도 삭제되어야 함
         verify(musicFileRepository).delete(savedMusicFile)
         verify(storageService).delete(anyString())
+    }
+
+    @Test
+    @DisplayName("ExtractionJobRepository의 Modifying 쿼리는 Transactional을 갖는다")
+    fun `extractionJobRepository modifying queries have Transactional`() {
+        val modifyingMethods = ExtractionJobRepository::class.java.declaredMethods
+            .filter { it.isAnnotationPresent(Modifying::class.java) }
+
+        assertTrue(modifyingMethods.isNotEmpty())
+        modifyingMethods.forEach { method ->
+            assertTrue(
+                method.isAnnotationPresent(Transactional::class.java),
+                "${method.name} must be annotated with @Transactional"
+            )
+        }
     }
 }

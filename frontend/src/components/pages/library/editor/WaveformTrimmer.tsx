@@ -1,0 +1,505 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Minus, Plus, ZoomIn } from 'lucide-react';
+import { formatMsToPreciseTime, parseTimeToMs } from './timeFormat';
+
+export interface WaveformTrimmerProps {
+  peaks: number[];
+  durationMs: number;
+  startMs: number;
+  endMs: number;
+  currentMs: number;
+  fadeInMs: number;
+  fadeOutMs: number;
+  disabled?: boolean;
+  onRangeChange: (startMs: number, endMs: number) => void;
+  onSeekMs: (ms: number) => void;
+}
+
+const MIN_SELECTION_MS = 500;
+const ZOOM_LEVELS: (1 | 2 | 4)[] = [1, 2, 4];
+type DragTarget = 'start' | 'end' | 'playhead' | null;
+
+export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
+  peaks,
+  durationMs,
+  startMs,
+  endMs,
+  currentMs,
+  fadeInMs,
+  fadeOutMs,
+  disabled = false,
+  onRangeChange,
+  onSeekMs,
+}) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [dragTarget, setDragTarget] = useState<DragTarget>(null);
+  const [zoom, setZoom] = useState<1 | 2 | 4>(1);
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 128 });
+  const [editingField, setEditingField] = useState<'start' | 'end' | null>(null);
+  const [draftTimeValue, setDraftTimeValue] = useState('');
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const updateSize = () => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width > 0) {
+        setCanvasSize({ width: Math.floor(rect.width), height: 128 });
+      }
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [zoom]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || canvasSize.width <= 0 || durationMs <= 0) {
+      return;
+    }
+
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const { width, height } = canvasSize;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return;
+    }
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, width, height);
+
+    const startRatio = Math.max(0, Math.min(1, startMs / durationMs));
+    const endRatio = Math.max(0, Math.min(1, endMs / durationMs));
+    const playheadRatio = Math.max(0, Math.min(1, currentMs / durationMs));
+
+    const startX = startRatio * width;
+    const endX = endRatio * width;
+    const playheadX = playheadRatio * width;
+
+    // 1. Highlight active selection region
+    ctx.fillStyle = 'rgba(94, 106, 210, 0.10)';
+    ctx.fillRect(startX, 0, Math.max(0, endX - startX), height);
+
+    // 2. Dim cut-out zones
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    if (startX > 0) {
+      ctx.fillRect(0, 0, startX, height);
+    }
+    if (endX < width) {
+      ctx.fillRect(endX, 0, width - endX, height);
+    }
+
+    // 3. Draw mirrored waveform bars (increases bar resolution proportionally when zoomed)
+    const barCount = Math.max(1, Math.min(peaks.length, Math.floor(width / 2.5)));
+    const barGap = 1.5;
+    const step = width / barCount;
+    const barWidth = Math.max(1.5, step - barGap);
+    const centerY = height / 2;
+    const maxBarHeight = height * 0.78;
+
+    for (let i = 0; i < barCount; i++) {
+      const peakStart = Math.floor((i * peaks.length) / barCount);
+      const peakEnd = Math.max(peakStart + 1, Math.floor(((i + 1) * peaks.length) / barCount));
+      let peakVal = 0;
+      for (let j = peakStart; j < peakEnd; j++) {
+        if (peaks[j] > peakVal) {
+          peakVal = peaks[j];
+        }
+      }
+
+      const x = i * step + barGap / 2;
+      const barCenter = x + barWidth / 2;
+      const barH = Math.max(3, peakVal * maxBarHeight);
+      const y = centerY - barH / 2;
+
+      const isInside = barCenter >= startX && barCenter <= endX;
+      const isPlayed = isInside && barCenter <= playheadX;
+
+      if (!isInside) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      } else if (isPlayed) {
+        ctx.fillStyle = '#a5aeff';
+      } else {
+        ctx.fillStyle = '#5e6ad2';
+      }
+
+      const radius = Math.min(2, barWidth / 2);
+      ctx.beginPath();
+      ctx.roundRect(x, y, barWidth, barH, radius);
+      ctx.fill();
+    }
+
+    // 4. Draw Fade-in / Fade-out visual ramps inside selection
+    if (fadeInMs > 0) {
+      const fadeInWidth = Math.min(endX - startX, (fadeInMs / durationMs) * width);
+      if (fadeInWidth > 2) {
+        ctx.fillStyle = 'rgba(133, 144, 234, 0.18)';
+        ctx.beginPath();
+        ctx.moveTo(startX, height);
+        ctx.lineTo(startX, 0);
+        ctx.lineTo(startX + fadeInWidth, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    if (fadeOutMs > 0) {
+      const fadeOutWidth = Math.min(endX - startX, (fadeOutMs / durationMs) * width);
+      if (fadeOutWidth > 2) {
+        ctx.fillStyle = 'rgba(133, 144, 234, 0.18)';
+        ctx.beginPath();
+        ctx.moveTo(endX, height);
+        ctx.lineTo(endX, 0);
+        ctx.lineTo(endX - fadeOutWidth, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 5. Center baseline
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, centerY);
+    ctx.lineTo(width, centerY);
+    ctx.stroke();
+
+    // 6. Playhead line
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(playheadX, 4);
+    ctx.lineTo(playheadX, height - 4);
+    ctx.stroke();
+  }, [peaks, durationMs, startMs, endMs, currentMs, fadeInMs, fadeOutMs, canvasSize]);
+
+  const pointerToMs = useCallback(
+    (clientX: number): number => {
+      const container = containerRef.current;
+      if (!container || durationMs <= 0) {
+        return 0;
+      }
+      const rect = container.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return Math.round(ratio * durationMs);
+    },
+    [durationMs],
+  );
+
+  const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled || durationMs <= 0) {
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragTarget('playhead');
+    const ms = pointerToMs(e.clientX);
+    const clamped = Math.max(startMs, Math.min(endMs, ms));
+    onSeekMs(clamped);
+  };
+
+  const handleHandlePointerDown = (
+    target: 'start' | 'end',
+    e: React.PointerEvent<HTMLButtonElement>,
+  ) => {
+    e.stopPropagation();
+    if (disabled || durationMs <= 0) {
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragTarget(target);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!dragTarget || disabled || durationMs <= 0) {
+      return;
+    }
+    const ms = pointerToMs(e.clientX);
+    if (dragTarget === 'start') {
+      const nextStart = Math.max(0, Math.min(endMs - MIN_SELECTION_MS, ms));
+      onRangeChange(nextStart, endMs);
+    } else if (dragTarget === 'end') {
+      const nextEnd = Math.min(durationMs, Math.max(startMs + MIN_SELECTION_MS, ms));
+      onRangeChange(startMs, nextEnd);
+    } else if (dragTarget === 'playhead') {
+      const clamped = Math.max(startMs, Math.min(endMs, ms));
+      onSeekMs(clamped);
+    }
+  };
+
+  const handlePointerUp = () => {
+    setDragTarget(null);
+  };
+
+  const nudgeStart = (deltaMs: number) => {
+    if (disabled || durationMs <= 0) {
+      return;
+    }
+    const nextStart = Math.max(0, Math.min(endMs - MIN_SELECTION_MS, startMs + deltaMs));
+    onRangeChange(nextStart, endMs);
+  };
+
+  const nudgeEnd = (deltaMs: number) => {
+    if (disabled || durationMs <= 0) {
+      return;
+    }
+    const nextEnd = Math.min(durationMs, Math.max(startMs + MIN_SELECTION_MS, endMs + deltaMs));
+    onRangeChange(startMs, nextEnd);
+  };
+
+  const handleHandleKeyDown = (target: 'start' | 'end', e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 1000 : 100;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (target === 'start') {
+        nudgeStart(-step);
+      } else {
+        nudgeEnd(-step);
+      }
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (target === 'start') {
+        nudgeStart(step);
+      } else {
+        nudgeEnd(step);
+      }
+    }
+  };
+
+  const handleZoomChange = (nextZoom: 1 | 2 | 4) => {
+    setZoom(nextZoom);
+    requestAnimationFrame(() => {
+      const scroller = scrollRef.current;
+      if (!scroller || durationMs <= 0) {
+        return;
+      }
+      if (nextZoom === 1) {
+        scroller.scrollLeft = 0;
+        return;
+      }
+      const focusRatio = Math.max(0, Math.min(1, currentMs / durationMs));
+      const fullWidth = scroller.clientWidth * nextZoom;
+      scroller.scrollLeft = Math.max(0, focusRatio * fullWidth - scroller.clientWidth / 2);
+    });
+  };
+
+  const commitStartInput = () => {
+    const parsed = parseTimeToMs(draftTimeValue);
+    setEditingField(null);
+    if (parsed === null) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(endMs - MIN_SELECTION_MS, parsed));
+    onRangeChange(clamped, endMs);
+  };
+
+  const commitEndInput = () => {
+    const parsed = parseTimeToMs(draftTimeValue);
+    setEditingField(null);
+    if (parsed === null) {
+      return;
+    }
+    const clamped = Math.min(durationMs, Math.max(startMs + MIN_SELECTION_MS, parsed));
+    onRangeChange(startMs, clamped);
+  };
+
+  const startInputValue =
+    editingField === 'start' ? draftTimeValue : formatMsToPreciseTime(startMs);
+  const endInputValue = editingField === 'end' ? draftTimeValue : formatMsToPreciseTime(endMs);
+
+  const startPercent = durationMs > 0 ? (startMs / durationMs) * 100 : 0;
+  const endPercent = durationMs > 0 ? (endMs / durationMs) * 100 : 100;
+
+  return (
+    <div className="space-y-3">
+      {/* Zoom Toolbar */}
+      <div className="flex items-center justify-between text-[11px] text-neutral-400">
+        <span>파형을 클릭해 이동하거나 핸들을 드래그해 구간을 조절하세요</span>
+        <div className="flex items-center gap-1">
+          <ZoomIn className="w-3.5 h-3.5 text-neutral-500 mr-0.5" />
+          {ZOOM_LEVELS.map((level) => (
+            <button
+              key={level}
+              type="button"
+              disabled={disabled}
+              onClick={() => handleZoomChange(level)}
+              className={`px-2 py-0.5 rounded-md font-mono transition-colors cursor-pointer ${
+                zoom === level
+                  ? 'bg-[#5e6ad2]/25 text-[#a5aeff] border border-[#5e6ad2]/40'
+                  : 'bg-white/[0.03] text-neutral-400 border border-white/[0.06] hover:text-white'
+              }`}
+            >
+              {level}x
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Scrollable Zoomed Waveform Canvas + Interactive Trim Handles */}
+      <div className="relative rounded-xl overflow-hidden border border-white/[0.08] bg-[#08090a]">
+        <div ref={scrollRef} className="w-full overflow-x-auto">
+          <div
+            ref={containerRef}
+            onPointerDown={handleTrackPointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            style={{ width: `${zoom * 100}%` }}
+            className="relative h-32 min-w-full overflow-hidden select-none touch-none cursor-crosshair"
+          >
+            <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+
+            {/* Active Selection Top/Bottom Border */}
+            <div
+              className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
+              style={{
+                left: `${startPercent}%`,
+                width: `${Math.max(0, endPercent - startPercent)}%`,
+              }}
+            />
+
+            {/* Start Trim Handle */}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="시작 구간 핸들"
+              onPointerDown={(e) => handleHandlePointerDown('start', e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onKeyDown={(e) => handleHandleKeyDown('start', e)}
+              className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+              style={{ left: `${startPercent}%` }}
+            >
+              <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+            </button>
+
+            {/* End Trim Handle */}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="종료 구간 핸들"
+              onPointerDown={(e) => handleHandlePointerDown('end', e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onKeyDown={(e) => handleHandleKeyDown('end', e)}
+              className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+              style={{ left: `${endPercent}%` }}
+            >
+              <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Time Inputs (with 0.1s nudge) & Live Timeline */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 items-center gap-2.5 text-xs">
+        <div className="order-2 sm:order-1 flex items-center gap-1.5 justify-start">
+          <label className="text-neutral-400">시작</label>
+          <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
+            <button
+              type="button"
+              disabled={disabled || startMs <= 0}
+              onClick={(e) => nudgeStart(e.shiftKey ? -1000 : -100)}
+              title="시작 시간 0.1초 당기기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="시작 시간 0.1초 감소"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="text"
+              value={startInputValue}
+              disabled={disabled}
+              onFocus={() => {
+                setEditingField('start');
+                setDraftTimeValue(formatMsToPreciseTime(startMs));
+              }}
+              onChange={(e) => setDraftTimeValue(e.target.value)}
+              onBlur={commitStartInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              aria-label="시작 시간"
+            />
+            <button
+              type="button"
+              disabled={disabled || startMs >= endMs - MIN_SELECTION_MS}
+              onClick={(e) => nudgeStart(e.shiftKey ? 1000 : 100)}
+              title="시작 시간 0.1초 밀기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="시작 시간 0.1초 증가"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+
+        <div className="order-1 sm:order-2 col-span-2 sm:col-span-1 flex items-center justify-center">
+          <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-neutral-300 font-medium font-mono tabular-nums">
+            <span className="text-white">{formatMsToPreciseTime(currentMs)}</span>
+            <span className="text-neutral-500 mx-1">/</span>
+            <span className="text-neutral-400">{formatMsToPreciseTime(durationMs)}</span>
+          </span>
+        </div>
+
+        <div className="order-3 flex items-center gap-1.5 justify-end">
+          <label className="text-neutral-400">종료</label>
+          <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
+            <button
+              type="button"
+              disabled={disabled || endMs <= startMs + MIN_SELECTION_MS}
+              onClick={(e) => nudgeEnd(e.shiftKey ? -1000 : -100)}
+              title="종료 시간 0.1초 당기기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="종료 시간 0.1초 감소"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="text"
+              value={endInputValue}
+              disabled={disabled}
+              onFocus={() => {
+                setEditingField('end');
+                setDraftTimeValue(formatMsToPreciseTime(endMs));
+              }}
+              onChange={(e) => setDraftTimeValue(e.target.value)}
+              onBlur={commitEndInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              aria-label="종료 시간"
+            />
+            <button
+              type="button"
+              disabled={disabled || endMs >= durationMs}
+              onClick={(e) => nudgeEnd(e.shiftKey ? 1000 : 100)}
+              title="종료 시간 0.1초 밀기 (Shift: 1초)"
+              className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
+              aria-label="종료 시간 0.1초 증가"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
