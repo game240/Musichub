@@ -1,104 +1,110 @@
 package com.musichub.backend.domain.playback
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileDto
 import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileStatus
 import com.musichub.backend.domain.storage.StorageService
+import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
-import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionOperations
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 @Service
 class PlaybackService(
     private val playbackStateRepository: PlaybackStateRepository,
     private val musicFileRepository: MusicFileRepository,
     private val storageService: StorageService,
-    private val stringRedisTemplate: StringRedisTemplate,
-    private val objectMapper: ObjectMapper
+    private val transactionOperations: TransactionOperations = TransactionOperations.withoutTransaction()
 ) {
+
     private val log = LoggerFactory.getLogger(PlaybackService::class.java)
 
-    companion object {
-        private const val PLAYBACK_KEY_PREFIX = "player:state:"
-        private val SESSION_TTL = Duration.ofDays(30)
-    }
+    private data class DirtyPlaybackEntry(
+        val session: PlaybackSessionData,
+        val requiresFullSave: Boolean
+    )
 
-    private fun redisKey(userId: Long): String = "$PLAYBACK_KEY_PREFIX$userId"
+    private val sessionCache: Cache<Long, PlaybackSessionData> = Caffeine.newBuilder()
+        .maximumSize(MAX_SESSION_CACHE_SIZE)
+        .expireAfterAccess(SESSION_CACHE_TTL)
+        .build()
+
+    // Kept outside Caffeine so size/TTL eviction never discards un-flushed timeline positions
+    private val dirtySessions = ConcurrentHashMap<Long, DirtyPlaybackEntry>()
+
+    companion object {
+        private const val MAX_SESSION_CACHE_SIZE = 10_000L
+        private val SESSION_CACHE_TTL = Duration.ofDays(1)
+    }
 
     private fun toDto(file: MusicFile): MusicFileDto {
         val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
         return MusicFileDto.from(file, artworkUrl)
     }
 
-    private fun saveToRedis(userId: Long, session: PlaybackSessionData) {
-        try {
-            val json = objectMapper.writeValueAsString(session)
-            stringRedisTemplate.opsForValue().set(redisKey(userId), json, SESSION_TTL)
-        } catch (e: Exception) {
-            log.error("Failed to save playback state to Redis for user $userId", e)
-        }
+    private fun loadFromDatabase(userId: Long): PlaybackSessionData? {
+        val dbState = playbackStateRepository.findById(userId).orElse(null) ?: return null
+        val migrated = PlaybackSessionData(
+            currentTrackId = dbState.currentTrackId,
+            queueTrackIds = dbState.queueTrackIds,
+            shuffledTrackIds = dbState.shuffledTrackIds,
+            queueIndex = dbState.queueIndex,
+            isShuffle = dbState.isShuffle,
+            repeatMode = dbState.repeatMode,
+            currentPositionMs = dbState.currentPositionMs,
+            updatedAt = dbState.updatedAt.toEpochMilli()
+        )
+        sessionCache.put(userId, migrated)
+        return migrated
     }
 
-    private fun getFromRedis(userId: Long): PlaybackSessionData? {
+    private fun saveToDatabaseOrThrow(userId: Long, session: PlaybackSessionData) {
+        val state = playbackStateRepository.findById(userId).orElseGet {
+            PlaybackState(userId = userId)
+        }
+        state.currentTrackId = session.currentTrackId
+        state.queueTrackIds = session.queueTrackIds
+        state.shuffledTrackIds = session.shuffledTrackIds
+        state.queueIndex = session.queueIndex
+        state.isShuffle = session.isShuffle
+        state.repeatMode = session.repeatMode
+        state.currentPositionMs = session.currentPositionMs
+        state.updatedAt = Instant.ofEpochMilli(session.updatedAt)
+        playbackStateRepository.save(state)
+    }
+
+    private fun saveToDatabase(userId: Long, session: PlaybackSessionData): Boolean {
         return try {
-            val json = stringRedisTemplate.opsForValue().get(redisKey(userId))
-            if (json != null) {
-                objectMapper.readValue(json, PlaybackSessionData::class.java)
-            } else {
-                null
+            transactionOperations.executeWithoutResult {
+                saveToDatabaseOrThrow(userId, session)
             }
-        } catch (e: Exception) {
-            log.error("Failed to read playback state from Redis for user $userId", e)
-            null
-        }
-    }
-
-    private fun saveToDatabase(userId: Long, session: PlaybackSessionData) {
-        try {
-            val state = playbackStateRepository.findById(userId).orElseGet {
-                PlaybackState(userId = userId)
-            }
-            state.currentTrackId = session.currentTrackId
-            state.queueTrackIds = session.queueTrackIds
-            state.shuffledTrackIds = session.shuffledTrackIds
-            state.queueIndex = session.queueIndex
-            state.isShuffle = session.isShuffle
-            state.repeatMode = session.repeatMode
-            state.currentPositionMs = session.currentPositionMs
-            state.updatedAt = Instant.now()
-            playbackStateRepository.save(state)
+            true
         } catch (e: Exception) {
             log.error("Failed to persist structural playback state to DB for user $userId", e)
+            false
+        }
+    }
+
+    private fun markDirty(userId: Long, session: PlaybackSessionData, requiresFullSave: Boolean) {
+        dirtySessions.compute(userId) { _, existing ->
+            val needFull = requiresFullSave || (existing?.requiresFullSave == true)
+            DirtyPlaybackEntry(session = session, requiresFullSave = needFull)
         }
     }
 
     @Transactional(readOnly = true)
     fun getPlaybackState(userId: Long): PlaybackStateResponse {
-        val sessionData = getFromRedis(userId) ?: run {
-            // Fallback to PostgreSQL when Redis expired (e.g. 30 days) or cold start
-            val dbState = playbackStateRepository.findById(userId).orElse(null)
-            if (dbState != null) {
-                val migrated = PlaybackSessionData(
-                    currentTrackId = dbState.currentTrackId,
-                    queueTrackIds = dbState.queueTrackIds,
-                    shuffledTrackIds = dbState.shuffledTrackIds,
-                    queueIndex = dbState.queueIndex,
-                    isShuffle = dbState.isShuffle,
-                    repeatMode = dbState.repeatMode,
-                    currentPositionMs = dbState.currentPositionMs,
-                    updatedAt = dbState.updatedAt.toEpochMilli()
-                )
-                saveToRedis(userId, migrated)
-                migrated
-            } else {
-                null
-            }
-        }
+        val sessionData = dirtySessions[userId]?.session
+            ?: sessionCache.getIfPresent(userId)
+            ?: loadFromDatabase(userId)
 
         if (sessionData == null) {
             return PlaybackStateResponse(
@@ -153,17 +159,20 @@ class PlaybackService(
     }
 
     fun updatePlaybackState(userId: Long, request: UpdatePlaybackStateRequest): PlaybackSessionData {
-        val currentRedisSession = getFromRedis(userId)
+        val currentSession = dirtySessions[userId]?.session
+            ?: sessionCache.getIfPresent(userId)
+            ?: loadFromDatabase(userId)
+
         val queueTrackIds = request.queueTrackIds
         val shuffledTrackIds = request.shuffledTrackIds
 
-        val structuralChanged = currentRedisSession == null ||
-            currentRedisSession.currentTrackId != request.currentTrackId ||
-            currentRedisSession.queueIndex != request.queueIndex ||
-            currentRedisSession.isShuffle != request.isShuffle ||
-            currentRedisSession.repeatMode != request.repeatMode ||
-            currentRedisSession.queueTrackIds != queueTrackIds ||
-            currentRedisSession.shuffledTrackIds != shuffledTrackIds
+        val structuralChanged = currentSession == null ||
+            currentSession.currentTrackId != request.currentTrackId ||
+            currentSession.queueIndex != request.queueIndex ||
+            currentSession.isShuffle != request.isShuffle ||
+            currentSession.repeatMode != request.repeatMode ||
+            currentSession.queueTrackIds != queueTrackIds ||
+            currentSession.shuffledTrackIds != shuffledTrackIds
 
         val sessionData = PlaybackSessionData(
             currentTrackId = request.currentTrackId,
@@ -176,14 +185,63 @@ class PlaybackService(
             updatedAt = System.currentTimeMillis()
         )
 
-        // 1. Redis는 항상 초고속 갱신 (currentPositionMs 포함)
-        saveToRedis(userId, sessionData)
+        sessionCache.put(userId, sessionData)
 
-        // 2. 곡 변경, 대기열 편집, 셔플/반복 모드 토글 등 구조적 변경 시에만 PostgreSQL에 영구 보관 (부하 차단)
         if (structuralChanged) {
-            saveToDatabase(userId, sessionData)
+            if (saveToDatabase(userId, sessionData)) {
+                dirtySessions.computeIfPresent(userId) { _, pending ->
+                    if (pending.session.updatedAt <= sessionData.updatedAt) null else pending
+                }
+            } else {
+                markDirty(userId, sessionData, requiresFullSave = true)
+            }
+        } else {
+            markDirty(userId, sessionData, requiresFullSave = false)
         }
 
         return sessionData
+    }
+
+    @Scheduled(fixedDelay = 10_000)
+    fun flushDirtyPositions() {
+        val userIds = dirtySessions.keys.toList()
+        for (userId in userIds) {
+            val entry = dirtySessions[userId] ?: continue
+            if (!dirtySessions.remove(userId, entry)) continue
+
+            try {
+                transactionOperations.executeWithoutResult {
+                    if (entry.requiresFullSave) {
+                        saveToDatabaseOrThrow(userId, entry.session)
+                    } else {
+                        val updated = playbackStateRepository.updatePosition(
+                            userId = userId,
+                            positionMs = entry.session.currentPositionMs,
+                            updatedAt = Instant.ofEpochMilli(entry.session.updatedAt)
+                        )
+                        if (updated == 0) {
+                            saveToDatabaseOrThrow(userId, entry.session)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                log.error("Failed to flush playback position to DB for user $userId", e)
+                dirtySessions.compute(userId) { _, newer ->
+                    when {
+                        newer == null -> entry
+                        entry.requiresFullSave && !newer.requiresFullSave -> newer.copy(requiresFullSave = true)
+                        else -> newer
+                    }
+                }
+            }
+        }
+    }
+
+    @PreDestroy
+    fun flushOnShutdown() {
+        if (dirtySessions.isNotEmpty()) {
+            log.info("Flushing {} pending playback positions before shutdown", dirtySessions.size)
+            flushDirtyPositions()
+        }
     }
 }

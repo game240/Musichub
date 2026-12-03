@@ -1,6 +1,5 @@
 package com.musichub.backend.domain.auth
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
@@ -14,7 +13,6 @@ import com.musichub.backend.global.security.JwtProvider
 import com.musichub.backend.global.security.TokenBlacklistService
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -38,8 +36,6 @@ class AuthService(
     private val passwordEncoder: PasswordEncoder,
     private val signupVerificationManager: SignupVerificationManager,
     private val emailService: EmailService,
-    private val stringRedisTemplate: StringRedisTemplate,
-    private val objectMapper: ObjectMapper,
     private val tokenBlacklistService: TokenBlacklistService,
     @Value("\${musichub.auth.google.client-id}") private val googleClientId: String
 ) {
@@ -202,35 +198,6 @@ class AuthService(
     fun refresh(refreshTokenValue: String, deviceInfo: String?): TokenResult {
         val tokenHash = jwtProvider.hashToken(refreshTokenValue)
 
-        // 1. Try Redis first (fast path)
-        val redisTokenJson = try {
-            stringRedisTemplate.opsForValue().get("auth:refresh:$tokenHash")
-        } catch (e: Exception) {
-            null
-        }
-
-        if (redisTokenJson != null) {
-            val tokenData = try {
-                objectMapper.readValue(redisTokenJson, RefreshTokenData::class.java)
-            } catch (e: Exception) {
-                null
-            }
-            if (tokenData != null) {
-                // Rotation: delete old token from Redis and DB
-                try {
-                    stringRedisTemplate.delete("auth:refresh:$tokenHash")
-                } catch (e: Exception) {
-                    log.error("Failed to delete rotated refresh token from Redis", e)
-                }
-                refreshTokenRepository.findByTokenHash(tokenHash).ifPresent { it.revoke() }
-
-                val user = userRepository.findById(tokenData.userId)
-                    .orElseThrow { IllegalArgumentException("사용자를 찾을 수 없습니다.") }
-                return issueTokens(user, deviceInfo)
-            }
-        }
-
-        // 2. Fallback to PostgreSQL (for unmigrated tokens)
         val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
             .orElseThrow { IllegalArgumentException("존재하지 않는 리프레시 토큰입니다.") }
 
@@ -250,11 +217,6 @@ class AuthService(
     fun logout(refreshTokenValue: String?, accessToken: String? = null) {
         if (refreshTokenValue != null) {
             val tokenHash = jwtProvider.hashToken(refreshTokenValue)
-            try {
-                stringRedisTemplate.delete("auth:refresh:$tokenHash")
-            } catch (e: Exception) {
-                log.error("Failed to delete refresh token from Redis on logout", e)
-            }
             refreshTokenRepository.findByTokenHash(tokenHash).ifPresent {
                 it.revoke()
             }
@@ -275,23 +237,8 @@ class AuthService(
         val accessToken = jwtProvider.generateAccessToken(user.id, user.email, user.role)
         val refreshTokenValue = jwtProvider.generateRefreshTokenValue()
         val tokenHash = jwtProvider.hashToken(refreshTokenValue)
-        val validityDuration = Duration.ofMillis(jwtProvider.refreshTokenValidityMs)
-
-        // 1. Redis에 Refresh Token 저장 (7일 TTL 자동 만료)
-        try {
-            val tokenData = RefreshTokenData(
-                userId = user.id,
-                deviceInfo = deviceInfo,
-                createdAt = System.currentTimeMillis()
-            )
-            val json = objectMapper.writeValueAsString(tokenData)
-            stringRedisTemplate.opsForValue().set("auth:refresh:$tokenHash", json, validityDuration)
-        } catch (e: Exception) {
-            log.error("Failed to save refresh token to Redis", e)
-        }
-
-        // 2. DB에도 저장 (호환성 및 영속성 보장)
         val expiresAt = Instant.now().plusMillis(jwtProvider.refreshTokenValidityMs)
+
         refreshTokenRepository.save(
             RefreshToken(
                 user = user,

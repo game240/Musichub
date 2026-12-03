@@ -1,7 +1,5 @@
 package com.musichub.backend.domain.playback
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileStatus
@@ -12,12 +10,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.*
-import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
-import java.time.Duration
 import java.time.Instant
 import java.util.Optional
 
@@ -26,35 +22,29 @@ class PlaybackServiceTest {
     private lateinit var playbackStateRepository: PlaybackStateRepository
     private lateinit var musicFileRepository: MusicFileRepository
     private lateinit var storageService: StorageService
-    private lateinit var stringRedisTemplate: StringRedisTemplate
-    @Suppress("UNCHECKED_CAST")
-    private lateinit var valueOps: ValueOperations<String, String>
-    private val objectMapper: ObjectMapper = jacksonObjectMapper()
 
     private lateinit var playbackService: PlaybackService
 
+    private fun anyInstant(): Instant {
+        any(Instant::class.java)
+        return Instant.EPOCH
+    }
+
     @BeforeEach
-    @Suppress("UNCHECKED_CAST")
     fun setUp() {
         playbackStateRepository = mock(PlaybackStateRepository::class.java)
         musicFileRepository = mock(MusicFileRepository::class.java)
         storageService = mock(StorageService::class.java)
-        stringRedisTemplate = mock(StringRedisTemplate::class.java)
-        valueOps = mock(ValueOperations::class.java) as ValueOperations<String, String>
-        given(stringRedisTemplate.opsForValue()).willReturn(valueOps)
 
         playbackService = PlaybackService(
             playbackStateRepository = playbackStateRepository,
             musicFileRepository = musicFileRepository,
-            storageService = storageService,
-            stringRedisTemplate = stringRedisTemplate,
-            objectMapper = objectMapper
+            storageService = storageService
         )
     }
 
     @Test
-    fun `getPlaybackState returns default state when neither Redis nor DB has state`() {
-        given(valueOps.get("player:state:1")).willReturn(null)
+    fun `getPlaybackState returns default state when neither cache nor DB has state`() {
         given(playbackStateRepository.findById(1L)).willReturn(Optional.empty())
 
         val result = playbackService.getPlaybackState(1L)
@@ -69,20 +59,21 @@ class PlaybackServiceTest {
     }
 
     @Test
-    fun `getPlaybackState reads directly from Redis when cached`() {
+    fun `getPlaybackState reads directly from Caffeine cache on second call without hitting DB`() {
         val user = User(id = 1L, providerId = "test", email = "test@example.com")
         val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
-        val cachedSession = PlaybackSessionData(
+        val dbState = PlaybackState(
+            userId = 1L,
             currentTrackId = 10L,
             queueTrackIds = listOf(10L),
             shuffledTrackIds = listOf(10L),
             queueIndex = 0,
             isShuffle = false,
             repeatMode = "ALL",
-            currentPositionMs = 5000L
+            currentPositionMs = 5000L,
+            updatedAt = Instant.now()
         )
-        val json = objectMapper.writeValueAsString(cachedSession)
-        given(valueOps.get("player:state:1")).willReturn(json)
+        given(playbackStateRepository.findById(1L)).willReturn(Optional.of(dbState))
         given(
             musicFileRepository.findAllByIdInAndUserIdAndStatus(
                 ids = setOf(10L),
@@ -91,18 +82,20 @@ class PlaybackServiceTest {
             )
         ).willReturn(listOf(track1))
 
-        val result = playbackService.getPlaybackState(1L)
+        val first = playbackService.getPlaybackState(1L)
+        assertEquals(5000L, first.currentPositionMs)
 
-        assertNotNull(result.currentTrack)
-        assertEquals(10L, result.currentTrack?.id)
-        assertEquals(1, result.queue.size)
-        assertEquals(5000L, result.currentPositionMs)
-        // Verify DB was NOT consulted since Redis hit
-        verify(playbackStateRepository, never()).findById(any())
+        // Second call should hit Caffeine cache and not query playbackStateRepository again
+        val second = playbackService.getPlaybackState(1L)
+        assertNotNull(second.currentTrack)
+        assertEquals(10L, second.currentTrack?.id)
+        assertEquals(1, second.queue.size)
+        assertEquals(5000L, second.currentPositionMs)
+        verify(playbackStateRepository, times(1)).findById(1L)
     }
 
     @Test
-    fun `getPlaybackState falls back to DB and restores queue after 30 days Redis expiration`() {
+    fun `getPlaybackState falls back to DB on cold start and filters deleted tracks`() {
         val user = User(id = 1L, providerId = "test", email = "test@example.com")
         val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
         val track2 = MusicFile(id = 20L, user = user, storageKey = "k2", fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
@@ -110,7 +103,7 @@ class PlaybackServiceTest {
         val dbState = PlaybackState(
             userId = 1L,
             currentTrackId = 10L,
-            queueTrackIds = listOf(10L, 999L, 20L), // 999L deleted
+            queueTrackIds = listOf(10L, 999L, 20L),
             shuffledTrackIds = listOf(20L, 10L),
             queueIndex = 0,
             isShuffle = true,
@@ -119,7 +112,6 @@ class PlaybackServiceTest {
             updatedAt = Instant.now()
         )
 
-        given(valueOps.get("player:state:1")).willReturn(null) // Redis expired
         given(playbackStateRepository.findById(1L)).willReturn(Optional.of(dbState))
         given(
             musicFileRepository.findAllByIdInAndUserIdAndStatus(
@@ -131,7 +123,6 @@ class PlaybackServiceTest {
 
         val result = playbackService.getPlaybackState(1L)
 
-        // Queue, track, shuffle, and repeat are successfully restored from DB
         assertNotNull(result.currentTrack)
         assertEquals(10L, result.currentTrack?.id)
         assertEquals(2, result.queue.size)
@@ -139,15 +130,13 @@ class PlaybackServiceTest {
         assertEquals(20L, result.queue[1].id)
         assertTrue(result.isShuffle)
         assertEquals("ALL", result.repeatMode)
-
-        // Verify Redis is warmed up with 30-day TTL
-        verify(valueOps).set(eq("player:state:1"), any(String::class.java), eq(Duration.ofDays(30)))
+        assertEquals(12000L, result.currentPositionMs)
     }
 
     @Test
-    fun `updatePlaybackState writes to both Redis and DB when structural changes occur`() {
-        // Initial state in Redis: listening to track 10
-        val existingSession = PlaybackSessionData(
+    fun `updatePlaybackState writes to DB immediately when structural changes occur`() {
+        val existingDbState = PlaybackState(
+            userId = 1L,
             currentTrackId = 10L,
             queueTrackIds = listOf(10L, 20L),
             shuffledTrackIds = listOf(20L, 10L),
@@ -156,11 +145,9 @@ class PlaybackServiceTest {
             repeatMode = "OFF",
             currentPositionMs = 3000L
         )
-        given(valueOps.get("player:state:1")).willReturn(objectMapper.writeValueAsString(existingSession))
-        given(playbackStateRepository.findById(1L)).willReturn(Optional.empty())
+        given(playbackStateRepository.findById(1L)).willReturn(Optional.of(existingDbState))
         given(playbackStateRepository.save(any(PlaybackState::class.java))).willAnswer { it.arguments[0] as PlaybackState }
 
-        // User changes track to 20L (structural change!)
         val request = UpdatePlaybackStateRequest(
             currentTrackId = 20L,
             queueTrackIds = listOf(10L, 20L),
@@ -176,21 +163,16 @@ class PlaybackServiceTest {
         assertEquals(20L, result.currentTrackId)
         assertEquals(1, result.queueIndex)
 
-        // Verify Redis was updated
-        verify(valueOps).set(eq("player:state:1"), any(String::class.java), eq(Duration.ofDays(30)))
-
-        // Verify DB was persisted for structural change
         val captor = ArgumentCaptor.forClass(PlaybackState::class.java)
         verify(playbackStateRepository).save(captor.capture())
-        val saved = captor.value
-        assertEquals(20L, saved.currentTrackId)
-        assertEquals(1, saved.queueIndex)
+        assertEquals(20L, captor.value.currentTrackId)
+        assertEquals(1, captor.value.queueIndex)
     }
 
     @Test
-    fun `updatePlaybackState writes ONLY to Redis and skips DB when only currentPositionMs changes`() {
-        // Current state in Redis: listening to track 10 at 5000ms
-        val existingSession = PlaybackSessionData(
+    fun `updatePlaybackState buffers in memory and flushes position via scheduled batch when only currentPositionMs changes`() {
+        val existingDbState = PlaybackState(
+            userId = 1L,
             currentTrackId = 10L,
             queueTrackIds = listOf(10L, 20L),
             shuffledTrackIds = listOf(20L, 10L),
@@ -199,9 +181,12 @@ class PlaybackServiceTest {
             repeatMode = "ALL",
             currentPositionMs = 5000L
         )
-        given(valueOps.get("player:state:1")).willReturn(objectMapper.writeValueAsString(existingSession))
+        given(playbackStateRepository.findById(1L)).willReturn(Optional.of(existingDbState))
+        given(playbackStateRepository.updatePosition(eq(1L), eq(7500L), anyInstant())).willReturn(1)
 
-        // 2.5s later heartbeat: ONLY currentPositionMs advanced to 7500ms
+        // Warm cache from DB first
+        playbackService.getPlaybackState(1L)
+
         val request = UpdatePlaybackStateRequest(
             currentTrackId = 10L,
             queueTrackIds = listOf(10L, 20L),
@@ -213,22 +198,62 @@ class PlaybackServiceTest {
         )
 
         val result = playbackService.updatePlaybackState(1L, request)
-
         assertEquals(7500L, result.currentPositionMs)
 
-        // Verify Redis was updated with new position
-        val captor = ArgumentCaptor.forClass(String::class.java)
-        verify(valueOps).set(eq("player:state:1"), captor.capture(), eq(Duration.ofDays(30)))
-        val savedSession = objectMapper.readValue(captor.value, PlaybackSessionData::class.java)
-        assertEquals(7500L, savedSession.currentPositionMs)
-
-        // Verify DB save was NEVER called! (0 DB write overhead)
+        // No immediate DB write on request thread
         verify(playbackStateRepository, never()).save(any())
+        verify(playbackStateRepository, never()).updatePosition(anyLong(), anyLong(), anyInstant())
+
+        // Scheduled flush persists dirty position via partial update
+        playbackService.flushDirtyPositions()
+        verify(playbackStateRepository, times(1)).updatePosition(eq(1L), eq(7500L), anyInstant())
+        verify(playbackStateRepository, never()).save(any())
+
+        // Subsequent flush does nothing since buffer is clean
+        playbackService.flushDirtyPositions()
+        verify(playbackStateRepository, times(1)).updatePosition(anyLong(), anyLong(), anyInstant())
+    }
+
+    @Test
+    fun `flushDirtyPositions retries on next cycle when DB update fails`() {
+        val existingDbState = PlaybackState(
+            userId = 1L,
+            currentTrackId = 10L,
+            queueTrackIds = listOf(10L),
+            shuffledTrackIds = listOf(10L),
+            queueIndex = 0,
+            isShuffle = false,
+            repeatMode = "OFF",
+            currentPositionMs = 1000L
+        )
+        given(playbackStateRepository.findById(1L)).willReturn(Optional.of(existingDbState))
+        playbackService.getPlaybackState(1L)
+
+        playbackService.updatePlaybackState(
+            1L,
+            UpdatePlaybackStateRequest(
+                currentTrackId = 10L,
+                queueTrackIds = listOf(10L),
+                shuffledTrackIds = listOf(10L),
+                queueIndex = 0,
+                isShuffle = false,
+                repeatMode = "OFF",
+                currentPositionMs = 9500L
+            )
+        )
+
+        given(playbackStateRepository.updatePosition(eq(1L), eq(9500L), anyInstant()))
+            .willThrow(RuntimeException("Temporary DB glitch"))
+            .willReturn(1)
+
+        playbackService.flushDirtyPositions()
+        playbackService.flushOnShutdown()
+
+        verify(playbackStateRepository, times(2)).updatePosition(eq(1L), eq(9500L), anyInstant())
     }
 
     @Test
     fun `updatePlaybackState preserves duplicate track ids in request`() {
-        given(valueOps.get("player:state:1")).willReturn(null)
         given(playbackStateRepository.findById(1L)).willReturn(Optional.empty())
         given(playbackStateRepository.save(any(PlaybackState::class.java))).willAnswer { it.arguments[0] as PlaybackState }
 
@@ -246,12 +271,7 @@ class PlaybackServiceTest {
 
         assertEquals(listOf(10L, 20L, 10L, 30L, 20L), result.queueTrackIds)
         assertEquals(listOf(30L, 10L, 30L), result.shuffledTrackIds)
-
-        val captor = ArgumentCaptor.forClass(String::class.java)
-        verify(valueOps).set(eq("player:state:1"), captor.capture(), eq(Duration.ofDays(30)))
-        val savedSession = objectMapper.readValue(captor.value, PlaybackSessionData::class.java)
-        assertEquals(listOf(10L, 20L, 10L, 30L, 20L), savedSession.queueTrackIds)
-        assertEquals(listOf(30L, 10L, 30L), savedSession.shuffledTrackIds)
+        verify(playbackStateRepository).save(any(PlaybackState::class.java))
     }
 
     @Test
@@ -260,7 +280,8 @@ class PlaybackServiceTest {
         val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
         val track2 = MusicFile(id = 20L, user = user, storageKey = "k2", fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
 
-        val cachedSession = PlaybackSessionData(
+        val dbState = PlaybackState(
+            userId = 1L,
             currentTrackId = 10L,
             queueTrackIds = listOf(10L, 20L, 10L),
             shuffledTrackIds = listOf(20L, 20L, 10L),
@@ -269,8 +290,7 @@ class PlaybackServiceTest {
             repeatMode = "ALL",
             currentPositionMs = 5000L
         )
-        val json = objectMapper.writeValueAsString(cachedSession)
-        given(valueOps.get("player:state:1")).willReturn(json)
+        given(playbackStateRepository.findById(1L)).willReturn(Optional.of(dbState))
         given(
             musicFileRepository.findAllByIdInAndUserIdAndStatus(
                 ids = setOf(10L, 20L),

@@ -1,39 +1,59 @@
 package com.musichub.backend.global.security
 
-import org.slf4j.LoggerFactory
-import org.springframework.data.redis.core.StringRedisTemplate
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.Expiry
 import org.springframework.stereotype.Service
 import java.time.Duration
+import java.time.Instant
 
 @Service
 class TokenBlacklistService(
-    private val stringRedisTemplate: StringRedisTemplate,
     private val jwtProvider: JwtProvider
 ) {
-    private val log = LoggerFactory.getLogger(TokenBlacklistService::class.java)
-
     companion object {
-        private const val BLACKLIST_PREFIX = "auth:blacklist:"
+        private const val MAX_BLACKLIST_SIZE = 100_000L
     }
+
+    private val blacklistCache: Cache<String, Instant> = Caffeine.newBuilder()
+        .maximumSize(MAX_BLACKLIST_SIZE)
+        .expireAfter(object : Expiry<String, Instant> {
+            override fun expireAfterCreate(key: String, value: Instant, currentTime: Long): Long {
+                return maxOf(0L, Duration.between(Instant.now(), value).toNanos())
+            }
+
+            override fun expireAfterUpdate(
+                key: String,
+                value: Instant,
+                currentTime: Long,
+                currentDuration: Long
+            ): Long {
+                return maxOf(0L, Duration.between(Instant.now(), value).toNanos())
+            }
+
+            override fun expireAfterRead(
+                key: String,
+                value: Instant,
+                currentTime: Long,
+                currentDuration: Long
+            ): Long = currentDuration
+        })
+        .build()
 
     fun blacklistToken(accessToken: String?, ttl: Duration?) {
         if (accessToken.isNullOrBlank() || ttl == null || ttl.isNegative || ttl.isZero) return
         val tokenHash = jwtProvider.hashToken(accessToken)
-        try {
-            stringRedisTemplate.opsForValue().set("$BLACKLIST_PREFIX$tokenHash", "revoked", ttl)
-        } catch (e: Exception) {
-            log.error("Failed to blacklist access token in Redis", e)
-        }
+        blacklistCache.put(tokenHash, Instant.now().plus(ttl))
     }
 
     fun isBlacklisted(accessToken: String?): Boolean {
         if (accessToken.isNullOrBlank()) return false
         val tokenHash = jwtProvider.hashToken(accessToken)
-        return try {
-            stringRedisTemplate.hasKey("$BLACKLIST_PREFIX$tokenHash") == true
-        } catch (e: Exception) {
-            log.error("Failed to check token blacklist in Redis", e)
-            false
+        val expiresAt = blacklistCache.getIfPresent(tokenHash) ?: return false
+        if (Instant.now().isAfter(expiresAt)) {
+            blacklistCache.invalidate(tokenHash)
+            return false
         }
+        return true
     }
 }

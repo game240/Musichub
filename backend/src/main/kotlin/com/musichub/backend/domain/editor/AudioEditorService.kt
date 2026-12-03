@@ -1,6 +1,7 @@
 package com.musichub.backend.domain.editor
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileDto
 import com.musichub.backend.domain.music.MusicFileRepository
@@ -14,7 +15,6 @@ import com.musichub.backend.global.ratelimit.RateLimiterService
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionOperations
 import java.io.ByteArrayInputStream
@@ -124,8 +124,6 @@ class AudioEditorService(
     private val musicFileService: MusicFileService,
     private val audioEditorEngine: AudioEditorEngine,
     private val rateLimiterService: RateLimiterService,
-    private val stringRedisTemplate: StringRedisTemplate,
-    private val objectMapper: ObjectMapper,
     private val transactionOperations: TransactionOperations = TransactionOperations.withoutTransaction(),
     @Value("\${musichub.storage.quota.system-max-bytes}") private val systemMaxBytes: Long,
     @Value("\${musichub.storage.quota.per-user-max-bytes}") private val perUserMaxBytes: Long,
@@ -142,8 +140,6 @@ class AudioEditorService(
         musicFileService: MusicFileService,
         audioEditorEngine: AudioEditorEngine,
         rateLimiterService: RateLimiterService,
-        stringRedisTemplate: StringRedisTemplate,
-        objectMapper: ObjectMapper,
         transactionOperations: TransactionOperations,
         @Value("\${musichub.storage.quota.system-max-bytes}") systemMaxBytes: Long,
         @Value("\${musichub.storage.quota.per-user-max-bytes}") perUserMaxBytes: Long
@@ -154,8 +150,6 @@ class AudioEditorService(
         musicFileService = musicFileService,
         audioEditorEngine = audioEditorEngine,
         rateLimiterService = rateLimiterService,
-        stringRedisTemplate = stringRedisTemplate,
-        objectMapper = objectMapper,
         transactionOperations = transactionOperations,
         systemMaxBytes = systemMaxBytes,
         perUserMaxBytes = perUserMaxBytes,
@@ -166,11 +160,16 @@ class AudioEditorService(
     private val activeUserEdits = ConcurrentHashMap.newKeySet<Long>()
     private val renderSemaphore = Semaphore(2)
     private val editJobs = ConcurrentHashMap<String, AudioEditJobRecord>()
+    private val waveformCache: Cache<String, CachedWaveformPayload> = Caffeine.newBuilder()
+        .maximumSize(MAX_WAVEFORM_CACHE_SIZE)
+        .expireAfterWrite(WAVEFORM_CACHE_TTL)
+        .build()
 
     companion object {
         private const val DEFAULT_WAVEFORM_SAMPLES = 240
         private const val MIN_WAVEFORM_SAMPLES = 60
         private const val MAX_WAVEFORM_SAMPLES = 480
+        private const val MAX_WAVEFORM_CACHE_SIZE = 1_000L
         private val WAVEFORM_CACHE_TTL = Duration.ofHours(24)
         private val JOB_RETENTION = Duration.ofMinutes(30)
         private const val MIN_OUTPUT_DURATION_MS = 500L
@@ -692,22 +691,11 @@ class AudioEditorService(
     }
 
     private fun readCachedWaveform(cacheKey: String): CachedWaveformPayload? {
-        return try {
-            val raw = stringRedisTemplate.opsForValue().get(cacheKey) ?: return null
-            objectMapper.readValue(raw, CachedWaveformPayload::class.java)
-        } catch (e: Exception) {
-            logger.warn("Redis 파형 캐시 조회 실패 (key={}): {}", cacheKey, e.message)
-            null
-        }
+        return waveformCache.getIfPresent(cacheKey)
     }
 
     private fun writeCachedWaveform(cacheKey: String, payload: CachedWaveformPayload) {
-        try {
-            val json = objectMapper.writeValueAsString(payload)
-            stringRedisTemplate.opsForValue().set(cacheKey, json, WAVEFORM_CACHE_TTL)
-        } catch (e: Exception) {
-            logger.warn("Redis 파형 캐시 저장 실패 (key={}): {}", cacheKey, e.message)
-        }
+        waveformCache.put(cacheKey, payload)
     }
 
     private fun safeDeleteOldStorageObject(key: String) {
