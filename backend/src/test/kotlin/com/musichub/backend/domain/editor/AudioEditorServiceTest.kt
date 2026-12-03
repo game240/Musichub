@@ -300,7 +300,7 @@ class AudioEditorServiceTest {
         val request = AudioEditRequest(
             startMs = 0L,
             endMs = 15_000L,
-            normalize = true,
+            gainDb = 2.0,
             fadeInMs = 500L,
             saveMode = AudioEditSaveMode.COPY,
             copyTitle = "My Song Highlight"
@@ -381,7 +381,6 @@ class AudioEditorServiceTest {
             startMs = 0L,
             endMs = 60_000L,
             gainDb = 0.0,
-            normalize = false,
             fadeInMs = 0L,
             fadeOutMs = 0L,
             saveMode = AudioEditSaveMode.OVERWRITE

@@ -26,7 +26,6 @@ data class AudioEditRenderOptions(
     val startMs: Long,
     val endMs: Long,
     val gainDb: Double = 0.0,
-    val normalize: Boolean = false,
     val fadeInMs: Long = 0L,
     val fadeOutMs: Long = 0L
 )
@@ -97,6 +96,7 @@ class AudioEditorEngine {
 
         val command = listOf(
             "ffmpeg",
+            "-nostdin",
             "-v", "error",
             "-i", inputFile.absolutePath,
             "-vn",
@@ -160,6 +160,7 @@ class AudioEditorEngine {
         val command = buildList {
             add("ffmpeg")
             add("-y")
+            add("-nostdin")
             add("-v")
             add("error")
             add("-i")
@@ -171,38 +172,13 @@ class AudioEditorEngine {
         }
 
         logger.info("ffmpeg 오디오 편집 시작: ext={}, af={}", extension, filterGraph)
-        val process = startProcess(command, "오디오 편집(ffmpeg)")
-
-        var stderrOutput = ""
-        val stderrThread = Thread {
-            try {
-                stderrOutput = process.errorStream.bufferedReader().use { it.readText() }
-            } catch (e: Exception) {
-                logger.debug("ffmpeg stderr 읽기 중 예외: {}", e.message)
-            }
-        }
-        stderrThread.start()
-
-        try {
-            val finished = process.waitFor(RENDER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            stderrThread.join(1000)
-
-            if (!finished) {
-                process.destroyForcibly()
-                throw TimeoutException("음원 편집 처리 시간이 초과되었습니다.")
-            }
-
-            val exitCode = process.exitValue()
-            if (exitCode != 0) {
-                logger.error("ffmpeg 오디오 편집 실패 (exit={}): {}", exitCode, stderrOutput)
-                throw IllegalStateException("음원 편집 처리에 실패했습니다. 지원되지 않거나 손상된 오디오 형식일 수 있습니다.")
-            }
-        } catch (e: Exception) {
-            if (process.isAlive) {
-                process.destroyForcibly()
-            }
-            throw e
-        }
+        runFfmpegToFile(
+            command = command,
+            timeoutSeconds = RENDER_TIMEOUT_SECONDS,
+            label = "음원 편집",
+            timeoutMessage = "음원 편집 처리 시간이 초과되었습니다.",
+            failureMessage = "음원 편집 처리에 실패했습니다. 지원되지 않거나 손상된 오디오 형식일 수 있습니다."
+        )
 
         if (!outputFile.exists() || outputFile.length() == 0L) {
             throw IllegalStateException("편집된 오디오 결과 파일이 생성되지 않았습니다.")
@@ -223,15 +199,11 @@ class AudioEditorEngine {
         filters.add("atrim=start=$startSec:end=$endSec")
         filters.add("asetpts=PTS-STARTPTS")
 
-        if (options.normalize) {
-            filters.add("loudnorm=I=-14:TP=-1.5:LRA=11")
-        }
-
         if (abs(options.gainDb) > 0.001) {
             filters.add("volume=${formatDb(options.gainDb)}dB")
         }
 
-        if (options.normalize || options.gainDb > 0.001) {
+        if (options.gainDb > 0.001) {
             filters.add("alimiter=limit=0.98:attack=5:release=50")
         }
 
@@ -374,9 +346,61 @@ class AudioEditorEngine {
         return result
     }
 
-    private fun startProcess(command: List<String>, label: String): Process {
+    private fun runFfmpegToFile(
+        command: List<String>,
+        timeoutSeconds: Long,
+        label: String,
+        timeoutMessage: String,
+        failureMessage: String,
+        onProcessStarted: ((Process) -> Unit)? = null
+    ): String {
+        val process = startProcess(command, "$label(ffmpeg)", discardStdout = true)
+        onProcessStarted?.invoke(process)
+
+        var stderrOutput = ""
+        val stderrThread = Thread {
+            try {
+                stderrOutput = process.errorStream.bufferedReader().use { it.readText() }
+            } catch (e: Exception) {
+                logger.debug("ffmpeg stderr 읽기 중 예외: {}", e.message)
+            }
+        }
+        stderrThread.start()
+
+        try {
+            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            stderrThread.join(1000)
+
+            if (!finished) {
+                process.destroyForcibly()
+                throw TimeoutException(timeoutMessage)
+            }
+
+            val exitCode = process.exitValue()
+            if (exitCode != 0) {
+                logger.error("ffmpeg {} 실패 (exit={}): {}", label, exitCode, stderrOutput)
+                throw IllegalStateException(failureMessage)
+            }
+            return stderrOutput
+        } catch (e: Exception) {
+            if (process.isAlive) {
+                process.destroyForcibly()
+            }
+            throw e
+        }
+    }
+
+    private fun startProcess(
+        command: List<String>,
+        label: String,
+        discardStdout: Boolean = false
+    ): Process {
         return try {
-            ProcessBuilder(command).start()
+            val builder = ProcessBuilder(command)
+            if (discardStdout) {
+                builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            }
+            builder.start()
         } catch (e: IOException) {
             logger.error("{} 실행 실패: {}", label, e.message)
             throw IllegalStateException("오디오 처리 엔진($label)을 실행할 수 없습니다: ${e.message}", e)

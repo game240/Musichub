@@ -46,7 +46,6 @@ class AudioEditorControllerTest {
             startMs = 5_000L,
             endMs = 25_000L,
             gainDb = 2.0,
-            normalize = true,
             fadeInMs = 1_000L,
             fadeOutMs = 1_500L,
             saveMode = AudioEditSaveMode.COPY,

@@ -16,7 +16,6 @@ export interface AudioEditRequest {
   startMs: number;
   endMs: number;
   gainDb: number;
-  normalize: boolean;
   fadeInMs: number;
   fadeOutMs: number;
   saveMode: AudioEditSaveMode;

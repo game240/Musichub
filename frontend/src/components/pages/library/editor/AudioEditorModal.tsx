@@ -66,7 +66,6 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
   const endMs = Math.max(startMs, Math.min(durationMs, trimEndMs ?? durationMs));
 
   const [gainDb, setGainDb] = useState(0);
-  const [normalize, setNormalize] = useState(false);
   const [fadeInMs, setFadeInMs] = useState(0);
   const [fadeOutMs, setFadeOutMs] = useState(0);
   const [saveMode, setSaveMode] = useState<AudioEditSaveMode>('COPY');
@@ -143,7 +142,6 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
     setTrimStartMs(0);
     setTrimEndMs(durationMs);
     setGainDb(0);
-    setNormalize(false);
     setFadeInMs(0);
     setFadeOutMs(0);
     setSubmitError(null);
@@ -151,7 +149,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
   };
 
   const isTrimmed = durationMs > 0 && (startMs > 20 || endMs < durationMs - 50);
-  const isAudioAdjusted = Math.abs(gainDb) > 0.05 || normalize || fadeInMs > 0 || fadeOutMs > 0;
+  const isAudioAdjusted = Math.abs(gainDb) > 0.05 || fadeInMs > 0 || fadeOutMs > 0;
   const hasAnyChange = isTrimmed || isAudioAdjusted;
 
   const isSyncingTags = track.tagSyncStatus === 'SYNCING';
@@ -165,7 +163,6 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
       startMs: Math.round(startMs),
       endMs: Math.round(endMs),
       gainDb,
-      normalize,
       fadeInMs: Math.round(fadeInMs),
       fadeOutMs: Math.round(fadeOutMs),
       saveMode,
@@ -364,26 +361,19 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
 
           <VolumeControls
             gainDb={gainDb}
-            normalize={normalize}
             fadeInMs={fadeInMs}
             fadeOutMs={fadeOutMs}
             maxFadeInMs={Math.max(0, selectionDurationMs - fadeOutMs)}
             maxFadeOutMs={Math.max(0, selectionDurationMs - fadeInMs)}
             disabled={isSaving}
             onGainChange={setGainDb}
-            onNormalizeChange={setNormalize}
             onFadeInChange={handleFadeInChange}
             onFadeOutChange={handleFadeOutChange}
           />
 
           {/* Save Mode Options */}
           <div className="rounded-xl bg-white/[0.02] border border-white/[0.08] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-200">저장 방식</span>
-              <span className="text-[11px] text-neutral-400">
-                결과 길이 {formatMsToPreciseTime(selectionDurationMs)}
-              </span>
-            </div>
+            <span className="block text-xs font-semibold text-neutral-200">저장 방식</span>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button

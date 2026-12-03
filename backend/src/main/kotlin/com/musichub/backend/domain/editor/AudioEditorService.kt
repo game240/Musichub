@@ -53,7 +53,6 @@ data class AudioEditRequest(
     val startMs: Long,
     val endMs: Long,
     val gainDb: Double = 0.0,
-    val normalize: Boolean = false,
     val fadeInMs: Long = 0L,
     val fadeOutMs: Long = 0L,
     val saveMode: AudioEditSaveMode = AudioEditSaveMode.COPY,
@@ -271,13 +270,14 @@ class AudioEditorService(
             var semaphoreAcquired = false
             val rendered: RenderedAudioResult
             try {
+                // Download from R2 before acquiring FFmpeg semaphore so network latency does not block other renders
+                storageService.getObject(sourceFile.storageKey).use { input ->
+                    inputFile.outputStream().use { out -> input.copyTo(out) }
+                }
+
                 semaphoreAcquired = renderSemaphore.tryAcquire(30, TimeUnit.SECONDS)
                 if (!semaphoreAcquired) {
                     throw IllegalStateException("현재 서버의 음원 편집 작업이 많습니다. 잠시 후 다시 시도해 주세요.")
-                }
-
-                storageService.getObject(sourceFile.storageKey).use { input ->
-                    inputFile.outputStream().use { out -> input.copyTo(out) }
                 }
 
                 val probeInfo = audioEditorEngine.probeAudio(inputFile)
@@ -287,7 +287,6 @@ class AudioEditorService(
                     startMs = request.startMs,
                     endMs = effectiveEndMs,
                     gainDb = request.gainDb,
-                    normalize = request.normalize,
                     fadeInMs = request.fadeInMs,
                     fadeOutMs = request.fadeOutMs
                 )
@@ -658,7 +657,6 @@ class AudioEditorService(
 
         val isFullRange = request.startMs <= 20L && effectiveEndMs >= sourceDurationMs - 50L
         val isNeutralAudio = abs(request.gainDb) <= 0.01 &&
-            !request.normalize &&
             request.fadeInMs == 0L &&
             request.fadeOutMs == 0L
 

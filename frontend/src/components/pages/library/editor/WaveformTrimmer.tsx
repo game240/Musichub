@@ -343,61 +343,60 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
       </div>
 
       {/* Scrollable Zoomed Waveform Canvas + Interactive Trim Handles */}
-      <div
-        ref={scrollRef}
-        className="w-full overflow-x-auto rounded-xl bg-[#08090a] border border-white/[0.08]"
-      >
-        <div
-          ref={containerRef}
-          onPointerDown={handleTrackPointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          style={{ width: `${zoom * 100}%` }}
-          className="relative h-32 min-w-full overflow-hidden select-none touch-none cursor-crosshair"
-        >
-          <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
-
-          {/* Active Selection Top/Bottom Border */}
+      <div className="relative rounded-xl overflow-hidden border border-white/[0.08] bg-[#08090a]">
+        <div ref={scrollRef} className="w-full overflow-x-auto">
           <div
-            className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
-            style={{
-              left: `${startPercent}%`,
-              width: `${Math.max(0, endPercent - startPercent)}%`,
-            }}
-          />
-
-          {/* Start Trim Handle */}
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label="시작 구간 핸들"
-            onPointerDown={(e) => handleHandlePointerDown('start', e)}
+            ref={containerRef}
+            onPointerDown={handleTrackPointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onKeyDown={(e) => handleHandleKeyDown('start', e)}
-            className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
-            style={{ left: `${startPercent}%` }}
+            style={{ width: `${zoom * 100}%` }}
+            className="relative h-32 min-w-full overflow-hidden select-none touch-none cursor-crosshair"
           >
-            <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
-          </button>
+            <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
 
-          {/* End Trim Handle */}
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label="종료 구간 핸들"
-            onPointerDown={(e) => handleHandlePointerDown('end', e)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onKeyDown={(e) => handleHandleKeyDown('end', e)}
-            className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
-            style={{ left: `${endPercent}%` }}
-          >
-            <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
-          </button>
+            {/* Active Selection Top/Bottom Border */}
+            <div
+              className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
+              style={{
+                left: `${startPercent}%`,
+                width: `${Math.max(0, endPercent - startPercent)}%`,
+              }}
+            />
+
+            {/* Start Trim Handle */}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="시작 구간 핸들"
+              onPointerDown={(e) => handleHandlePointerDown('start', e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onKeyDown={(e) => handleHandleKeyDown('start', e)}
+              className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+              style={{ left: `${startPercent}%` }}
+            >
+              <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+            </button>
+
+            {/* End Trim Handle */}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="종료 구간 핸들"
+              onPointerDown={(e) => handleHandlePointerDown('end', e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onKeyDown={(e) => handleHandleKeyDown('end', e)}
+              className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+              style={{ left: `${endPercent}%` }}
+            >
+              <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+            </button>
+          </div>
         </div>
       </div>
 

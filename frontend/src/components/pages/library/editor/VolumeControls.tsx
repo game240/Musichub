@@ -1,32 +1,28 @@
 import React from 'react';
-import { RotateCcw, Sparkles, Volume2 } from 'lucide-react';
+import { RotateCcw, Volume2 } from 'lucide-react';
 import { Slider } from '../../../atoms/Slider';
 import { dbToPercent, formatDbLabel } from './timeFormat';
 
 export interface VolumeControlsProps {
   gainDb: number;
-  normalize: boolean;
   fadeInMs: number;
   fadeOutMs: number;
   maxFadeInMs: number;
   maxFadeOutMs: number;
   disabled?: boolean;
   onGainChange: (gainDb: number) => void;
-  onNormalizeChange: (normalize: boolean) => void;
   onFadeInChange: (fadeInMs: number) => void;
   onFadeOutChange: (fadeOutMs: number) => void;
 }
 
 export const VolumeControls: React.FC<VolumeControlsProps> = ({
   gainDb,
-  normalize,
   fadeInMs,
   fadeOutMs,
   maxFadeInMs,
   maxFadeOutMs,
   disabled = false,
   onGainChange,
-  onNormalizeChange,
   onFadeInChange,
   onFadeOutChange,
 }) => {
@@ -35,9 +31,9 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
 
   return (
     <div className="rounded-xl bg-white/[0.02] border border-white/[0.08] p-4 space-y-4">
-      {/* Gain & Loudness Normalization */}
+      {/* Volume Gain */}
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-h-7">
           <div className="flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-[#8590ea]" />
             <span className="text-xs font-semibold text-neutral-200">음량 조절</span>
@@ -46,34 +42,17 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {Math.abs(gainDb) > 0.05 ? (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onGainChange(0)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-neutral-400 hover:text-white rounded-md hover:bg-white/[0.06] transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>0 dB</span>
-              </button>
-            ) : null}
-
+          {Math.abs(gainDb) > 0.05 ? (
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onNormalizeChange(!normalize)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                normalize
-                  ? 'bg-[#5e6ad2]/20 border-[#5e6ad2]/50 text-[#a5aeff]'
-                  : 'bg-white/[0.04] border-white/[0.08] text-neutral-300 hover:text-white hover:bg-white/[0.08]'
-              }`}
-              title="EBU R128 기준으로 음량을 균일하게 보정하고 클리핑을 방지합니다"
+              onClick={() => onGainChange(0)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] leading-4 text-neutral-400 hover:text-white rounded-md hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>음량 평준화</span>
+              <RotateCcw className="w-3 h-3" />
+              <span>0 dB</span>
             </button>
-          </div>
+          ) : null}
         </div>
 
         <div className="relative pt-0.5">

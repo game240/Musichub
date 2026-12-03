@@ -1,4 +1,4 @@
-# Design: Audio Editor (Trim, Volume, Normalize, Fade)
+# Design: Audio Editor (Trim, Volume, Fade)
 
 - **Date:** 2026-12-02
 - **Status:** Approved
@@ -30,8 +30,7 @@
 1. **Cut/Trim Scope:** Head/tail **Trim** — select `[startMs, endMs]` to keep the desired section.
 2. **Save Mode:** Support both **Overwrite original (`OVERWRITE`)** and **Save as new track (`COPY`)**, selectable in the editor modal before saving.
 3. **Volume & Polish Controls:**
-   - Manual gain slider (`-20 dB` to `+12 dB`, displayed alongside `%` equivalent)
-   - One-click loudness normalization (`normalize`, EBU R128 `loudnorm`)
+   - Manual gain slider (`-20 dB` to `+12 dB`, displayed alongside `%` equivalent, clipping protection via limiter)
    - Fade In / Fade Out (`0` to `5000 ms`)
 4. **UI Form:** Wide modal (`AudioEditorModal`, `max-w-2xl` / `max-w-3xl`) launched directly from the Library track row (desktop action icon + mobile dropdown menu) to preserve browsing context.
 
@@ -46,7 +45,7 @@
 ### 1.3 Waveform & Live Preview Strategy
 - **Waveform Peaks API:** Backend extracts a lightweight normalized peak array (default `240` buckets, ~2 KB JSON) using `ffmpeg` mono PCM output piped directly into JVM memory, and caches the result in Redis keyed by `waveform:{storageKey}:{samples}` (TTL 24h).
 - **Preview Audio URL:** `GET /api/music-files/{id}/waveform` also returns a presigned `previewUrl` **without** calling `incrementPlayCount()` so opening the editor never skews playback statistics.
-- **Web Audio Gain Preview:** The frontend preview hook attaches `AudioContext` + `GainNode` to an `<audio crossOrigin="anonymous">` element so users can hear both attenuation (`< 0 dB`) and amplification (`> 0 dB`) plus live fade-in/fade-out envelopes over `[startMs, endMs]`. If cross-origin media access is blocked by R2 CORS in any environment, it automatically falls back to standard `<audio>` playback (attenuation 0–100% still works; a subtle notice indicates `+dB` boost will be applied on save).
+- **Web Audio Gain Preview:** The frontend preview hook attaches `AudioContext` + `GainNode` + `DynamicsCompressorNode` limiter to an `<audio crossOrigin="anonymous">` element so users can hear both attenuation (`< 0 dB`) and amplification (`> 0 dB`) plus live fade-in/fade-out envelopes over `[startMs, endMs]`. If cross-origin media access is blocked by R2 CORS in any environment, it automatically falls back to standard `<audio>` playback (attenuation 0–100% still works; a subtle notice indicates `+dB` boost will be applied on save).
 
 ---
 
@@ -88,7 +87,6 @@ data class AudioEditRequest(
     val startMs: Long,
     val endMs: Long,
     val gainDb: Double = 0.0,
-    val normalize: Boolean = false,
     val fadeInMs: Long = 0,
     val fadeOutMs: Long = 0,
     val saveMode: AudioEditSaveMode = AudioEditSaveMode.COPY,
@@ -113,7 +111,7 @@ data class AudioEditJobResponse(
 - `startMs >= 0`, `endMs > startMs`, `endMs - startMs >= 500` (minimum 0.5s output), `endMs <= sourceDurationMs + 500` (small tolerance for header rounding; clamped to actual duration).
 - `gainDb` in `[-20.0, 12.0]`.
 - `fadeInMs` in `[0, 5000]`, `fadeOutMs` in `[0, 5000]`, and `fadeInMs + fadeOutMs <= (endMs - startMs)`.
-- **No-op guard:** If `saveMode == OVERWRITE` and trim covers the entire track (`startMs == 0` and `endMs >= durationMs - 50`) and `gainDb == 0.0` and `!normalize` and `fadeInMs == 0` and `fadeOutMs == 0`, return `400 Bad Request`.
+- **No-op guard:** If `saveMode == OVERWRITE` and trim covers the entire track (`startMs == 0` and `endMs >= durationMs - 50`) and `gainDb == 0.0` and `fadeInMs == 0` and `fadeOutMs == 0`, return `400 Bad Request`.
 - **Tag Sync Conflict:** If `musicFile.tagSyncStatus == TagSyncStatus.SYNCING`, return `409 Conflict` to prevent concurrent R2 write races with background tag rewriting.
 - **Per-User Concurrency Lock:** `ConcurrentHashMap.newKeySet<Long>()` prevents the same user from running multiple FFmpeg edits simultaneously (`409 Conflict`).
 - **Global FFmpeg Semaphore:** `Semaphore(2)` caps concurrent FFmpeg render processes to protect server CPU/RAM.
@@ -129,11 +127,10 @@ data class AudioEditJobResponse(
   - Read 16-bit little-endian signed samples from stdout, partition into `samples` buckets, compute peak amplitude per bucket, normalize to `0.0..1.0` (rounded to 3 decimal places).
 - **Edit Filtergraph (`-af`):**
   1. Sample-accurate trim: `atrim=start=${startSec}:end=${endSec},asetpts=PTS-STARTPTS`
-  2. Optional loudness normalization: `loudnorm=I=-14:TP=-1.5:LRA=11`
-  3. Optional manual gain: `volume=${gainDb}dB`
-  4. Clipping protection when `normalize || gainDb > 0.0`: `alimiter=limit=0.98:attack=5:release=50`
-  5. Optional fade-in: `afade=t=in:st=0:d=${fadeInSec}`
-  6. Optional fade-out: `afade=t=out:st=${fadeOutStartSec}:d=${fadeOutSec}`
+  2. Optional manual gain: `volume=${gainDb}dB`
+  3. Clipping protection when `gainDb > 0.0`: `alimiter=limit=0.98:attack=5:release=50`
+  4. Optional fade-in: `afade=t=in:st=0:d=${fadeInSec}`
+  5. Optional fade-out: `afade=t=out:st=${fadeOutStartSec}:d=${fadeOutSec}`
 - **Output Codec & Metadata Preservation:**
   - `mp3`: `-c:a libmp3lame -q:a 2 -id3v2_version 3` + `-map 0:a:0 -map 0:v? -c:v copy -map_metadata 0`
   - `m4a` / `aac`: `-c:a aac -b:a 256k -movflags +faststart` + `-map 0:a:0 -map 0:v? -c:v copy -map_metadata 0`
@@ -163,7 +160,7 @@ data class AudioEditJobResponse(
 - Domain-scoped editor folder `frontend/src/components/pages/library/editor/`:
   - `AudioEditorModal.tsx`: Top-level modal controller, loading/error states, save mode selector (`원본 덮어쓰기` vs `새 음원으로 저장`), copy title input, and submit flow.
   - `WaveformTrimmer.tsx`: HiDPI `<canvas>` waveform display with dimmed excluded regions, indigo (`#5e6ad2` / `#8590ea`) active selection, draggable start/end handles (mouse + touch pointer capture), clickable/draggable playhead, `mm:ss.s` start/end inputs, and trim reset button.
-  - `VolumeControls.tsx`: Gain slider (`-20 dB` to `+12 dB`, showing both dB and `%`), `0 dB` reset, `음량 평준화 (Normalize)` toggle, and `페이드 인` / `페이드 아웃` (`0.0s ~ 5.0s`) sliders.
+  - `VolumeControls.tsx`: Gain slider (`-20 dB` to `+12 dB`, showing both dB and `%`), `0 dB` reset, and `페이드 인` / `페이드 아웃` (`0.0s ~ 5.0s`) sliders.
   - `useAudioPreview.ts`: Manages preview `<audio>` + Web Audio `GainNode`, enforces `[startMs, endMs]` boundary playback, applies real-time gain & fade preview, pauses global player when editor opens, and cleans up resources on close.
   - `timeFormat.ts`: Pure utilities for `ms ↔ mm:ss.s` formatting and clamped parsing.
 

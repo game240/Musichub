@@ -13,13 +13,12 @@ class AudioEditorEngineTest {
     private val engine = AudioEditorEngine()
 
     @Test
-    fun `buildFilterGraph generates trim only when gain normalize and fades are neutral`() {
+    fun `buildFilterGraph generates trim only when gain and fades are neutral`() {
         val af = engine.buildFilterGraph(
             AudioEditRenderOptions(
                 startMs = 5_250L,
                 endMs = 30_500L,
                 gainDb = 0.0,
-                normalize = false,
                 fadeInMs = 0L,
                 fadeOutMs = 0L
             )
@@ -29,13 +28,12 @@ class AudioEditorEngineTest {
     }
 
     @Test
-    fun `buildFilterGraph includes loudnorm gain limiter and fades in DSP order`() {
+    fun `buildFilterGraph includes gain limiter and fades in DSP order`() {
         val af = engine.buildFilterGraph(
             AudioEditRenderOptions(
                 startMs = 1_000L,
                 endMs = 11_000L,
                 gainDb = 4.5,
-                normalize = true,
                 fadeInMs = 1_500L,
                 fadeOutMs = 2_000L
             )
@@ -43,7 +41,6 @@ class AudioEditorEngineTest {
 
         assertEquals(
             "atrim=start=1.000:end=11.000,asetpts=PTS-STARTPTS," +
-                "loudnorm=I=-14:TP=-1.5:LRA=11," +
                 "volume=4.50dB," +
                 "alimiter=limit=0.98:attack=5:release=50," +
                 "afade=t=in:st=0:d=1.500," +
@@ -53,13 +50,12 @@ class AudioEditorEngineTest {
     }
 
     @Test
-    fun `buildFilterGraph omits limiter when gain is negative and normalize is false`() {
+    fun `buildFilterGraph omits limiter when gain is negative`() {
         val af = engine.buildFilterGraph(
             AudioEditRenderOptions(
                 startMs = 0L,
                 endMs = 10_000L,
-                gainDb = -6.0,
-                normalize = false
+                gainDb = -6.0
             )
         )
 
