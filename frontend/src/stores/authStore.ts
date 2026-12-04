@@ -5,6 +5,34 @@ import { authApi } from '../api/authApi';
 import { playbackApi } from '../api/playbackApi';
 import { usePlayerStore } from './playerStore';
 
+const SESSION_HINT_KEY = 'musichub_session_hint';
+
+export function hasAuthSessionHint(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setAuthSessionHint(active: boolean): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    if (active) {
+      localStorage.setItem(SESSION_HINT_KEY, '1');
+    } else {
+      localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage restrictions (e.g. private browsing)
+  }
+}
+
 interface AuthState {
   user: UserDto | null;
   isAuthenticated: boolean;
@@ -19,6 +47,7 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set, get) => {
   // Register interceptor fallback
   registerLogoutHandler(() => {
+    setAuthSessionHint(false);
     set({ user: null, isAuthenticated: false, isLoading: false });
   });
 
@@ -29,6 +58,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     setAuth: (user: UserDto, token: string) => {
       setAccessToken(token);
+      setAuthSessionHint(true);
       set({ user, isAuthenticated: true, isLoading: false });
       if (typeof user.volume === 'number') {
         usePlayerStore.getState().initVolumeFromUser(user.volume);
@@ -55,6 +85,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     clearAuth: () => {
       setAccessToken(null);
+      setAuthSessionHint(false);
       set({ user: null, isAuthenticated: false, isLoading: false });
     },
 
@@ -63,6 +94,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         set({ isLoading: true });
         const response = await authApi.refresh();
         setAccessToken(response.accessToken);
+        setAuthSessionHint(true);
         set({ user: response.user, isAuthenticated: true, isLoading: false });
         if (typeof response.user.volume === 'number') {
           usePlayerStore.getState().initVolumeFromUser(response.user.volume);
@@ -76,6 +108,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         return true;
       } catch {
         setAccessToken(null);
+        setAuthSessionHint(false);
         set({ user: null, isAuthenticated: false, isLoading: false });
         return false;
       }

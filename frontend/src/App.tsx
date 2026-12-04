@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GoogleOAuthProvider } from '@react-oauth/google';
-import { useAuthStore } from './stores/authStore';
+import { hasAuthSessionHint, useAuthStore } from './stores/authStore';
 import { AppLayout } from './components/templates/AppLayout';
 import { LoginPage } from './components/pages/auth/LoginPage';
 import { HomePage } from './components/pages/home/HomePage';
@@ -12,6 +12,7 @@ import { FloatingTagSyncWidget } from './components/organisms/FloatingTagSyncWid
 import { AccountDropdown } from './components/organisms/AccountDropdown';
 import { AccountSecurityModal } from './components/organisms/AccountSecurityModal';
 import { AppSidebar } from './components/organisms/AppSidebar';
+import { Skeleton } from './components/atoms/Skeleton';
 import { TooltipProvider } from './components/atoms/Tooltip';
 import { PrivacyPolicyPage } from './components/pages/legal/PrivacyPolicyPage';
 import { TermsOfServicePage } from './components/pages/legal/TermsOfServicePage';
@@ -19,6 +20,9 @@ import { AdminUsersPage } from './components/pages/admin/users/AdminUsersPage';
 import { ExtractionPage } from './components/pages/extraction/ExtractionPage';
 import { LandingPage } from './components/pages/landing/LandingPage';
 import { PlaylistDetailPage } from './components/pages/playlists/detail/PlaylistDetailPage';
+import { HomePageSkeleton } from './components/pages/home/HomePageSkeleton';
+import { LibraryPageSkeleton } from './components/pages/library/LibraryPageSkeleton';
+import { PlaylistDetailSkeleton } from './components/pages/playlists/detail/PlaylistDetailSkeleton';
 
 type AppRoute =
   | 'home'
@@ -66,6 +70,22 @@ const GOOGLE_CLIENT_ID =
   (import.meta.env.VITE_GOOGLE_CLIENT_ID as string) ||
   'your-google-client-id.apps.googleusercontent.com';
 
+const HeaderStatusSkeleton: React.FC = () => (
+  <>
+    <div className="hidden md:flex flex-col gap-1.5 w-45">
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-3 w-14 rounded" />
+        <Skeleton className="h-3 w-20 rounded" />
+      </div>
+      <Skeleton className="w-full h-1.5 rounded-full" />
+    </div>
+    <div className="md:pl-3 md:border-l border-white/[0.08] flex items-center gap-2 pl-2 pr-1.5 py-1">
+      <Skeleton className="w-7 h-7 rounded-full" />
+      <Skeleton className="hidden sm:block h-3.5 w-16 rounded" />
+    </div>
+  </>
+);
+
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading, checkAuthSession, logout } = useAuthStore();
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
@@ -74,6 +94,7 @@ const AppContent: React.FC = () => {
     getPlaylistIdFromPath,
   );
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
+  const hasSessionHint = useMemo(() => hasAuthSessionHint(), []);
 
   useEffect(() => {
     checkAuthSession();
@@ -222,7 +243,40 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const activeRouteSkeleton =
+    currentRoute === 'library' ? (
+      <LibraryPageSkeleton />
+    ) : currentRoute === 'playlist-detail' ? (
+      <PlaylistDetailSkeleton />
+    ) : (
+      <HomePageSkeleton />
+    );
+
   if (isLoading) {
+    const isAuthenticatedRoute =
+      currentRoute === 'library' ||
+      currentRoute === 'playlist-detail' ||
+      currentRoute === 'admin-users' ||
+      currentRoute === 'extractions';
+
+    if (hasSessionHint || isAuthenticatedRoute) {
+      const loadingSidebar = (
+        <AppSidebar
+          currentRoute={currentRoute}
+          onNavigateHome={navigateToHome}
+          onNavigateLibrary={navigateToLibrary}
+          onNavigateAbout={navigateToAbout}
+          user={null}
+        />
+      );
+
+      return (
+        <AppLayout sidebar={loadingSidebar} headerRight={<HeaderStatusSkeleton />}>
+          {activeRouteSkeleton}
+        </AppLayout>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-[#08090a] flex flex-col items-center justify-center gap-3">
         <div className="w-7 h-7 border-2 border-[#5e6ad2] border-t-transparent rounded-full animate-spin" />
