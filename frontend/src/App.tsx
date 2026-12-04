@@ -1,24 +1,62 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { GoogleOAuthProvider } from '@react-oauth/google';
-import { useAuthStore } from './stores/authStore';
+import { hasAuthSessionHint, useAuthStore } from './stores/authStore';
 import { AppLayout } from './components/templates/AppLayout';
-import { LoginPage } from './components/pages/auth/LoginPage';
-import { HomePage } from './components/pages/home/HomePage';
-import { LibraryPage } from './components/pages/library/LibraryPage';
-import { GlobalPlayer } from './components/pages/player/GlobalPlayer';
 import { QuotaIndicator } from './components/organisms/QuotaIndicator';
 import { FloatingTagSyncWidget } from './components/organisms/FloatingTagSyncWidget';
 import { AccountDropdown } from './components/organisms/AccountDropdown';
-import { AccountSecurityModal } from './components/organisms/AccountSecurityModal';
 import { AppSidebar } from './components/organisms/AppSidebar';
+import { Skeleton } from './components/atoms/Skeleton';
 import { TooltipProvider } from './components/atoms/Tooltip';
-import { PrivacyPolicyPage } from './components/pages/legal/PrivacyPolicyPage';
-import { TermsOfServicePage } from './components/pages/legal/TermsOfServicePage';
-import { AdminUsersPage } from './components/pages/admin/users/AdminUsersPage';
-import { ExtractionPage } from './components/pages/extraction/ExtractionPage';
-import { LandingPage } from './components/pages/landing/LandingPage';
-import { PlaylistDetailPage } from './components/pages/playlists/detail/PlaylistDetailPage';
+import { HomePageSkeleton } from './components/pages/home/HomePageSkeleton';
+import { LibraryPageSkeleton } from './components/pages/library/LibraryPageSkeleton';
+import { PlaylistDetailSkeleton } from './components/pages/playlists/detail/PlaylistDetailSkeleton';
+
+const LoginPage = lazy(() =>
+  import('./components/pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const HomePage = lazy(() =>
+  import('./components/pages/home/HomePage').then((m) => ({ default: m.HomePage })),
+);
+const LibraryPage = lazy(() =>
+  import('./components/pages/library/LibraryPage').then((m) => ({ default: m.LibraryPage })),
+);
+const GlobalPlayer = lazy(() =>
+  import('./components/pages/player/GlobalPlayer').then((m) => ({ default: m.GlobalPlayer })),
+);
+const AccountSecurityModal = lazy(() =>
+  import('./components/organisms/AccountSecurityModal').then((m) => ({
+    default: m.AccountSecurityModal,
+  })),
+);
+const PrivacyPolicyPage = lazy(() =>
+  import('./components/pages/legal/PrivacyPolicyPage').then((m) => ({
+    default: m.PrivacyPolicyPage,
+  })),
+);
+const TermsOfServicePage = lazy(() =>
+  import('./components/pages/legal/TermsOfServicePage').then((m) => ({
+    default: m.TermsOfServicePage,
+  })),
+);
+const AdminUsersPage = lazy(() =>
+  import('./components/pages/admin/users/AdminUsersPage').then((m) => ({
+    default: m.AdminUsersPage,
+  })),
+);
+const ExtractionPage = lazy(() =>
+  import('./components/pages/extraction/ExtractionPage').then((m) => ({
+    default: m.ExtractionPage,
+  })),
+);
+const LandingPage = lazy(() =>
+  import('./components/pages/landing/LandingPage').then((m) => ({ default: m.LandingPage })),
+);
+const PlaylistDetailPage = lazy(() =>
+  import('./components/pages/playlists/detail/PlaylistDetailPage').then((m) => ({
+    default: m.PlaylistDetailPage,
+  })),
+);
 
 type AppRoute =
   | 'home'
@@ -62,9 +100,28 @@ const queryClient = new QueryClient({
   },
 });
 
-const GOOGLE_CLIENT_ID =
-  (import.meta.env.VITE_GOOGLE_CLIENT_ID as string) ||
-  'your-google-client-id.apps.googleusercontent.com';
+const FullScreenFallback: React.FC = () => (
+  <div className="min-h-screen bg-[#08090a] flex flex-col items-center justify-center gap-3">
+    <div className="w-7 h-7 border-2 border-[#5e6ad2] border-t-transparent rounded-full animate-spin" />
+    <p className="text-xs text-neutral-400">뮤직허브 불러오는 중...</p>
+  </div>
+);
+
+const HeaderStatusSkeleton: React.FC = () => (
+  <>
+    <div className="hidden md:flex flex-col gap-1.5 w-45">
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-3 w-14 rounded" />
+        <Skeleton className="h-3 w-20 rounded" />
+      </div>
+      <Skeleton className="w-full h-1.5 rounded-full" />
+    </div>
+    <div className="md:pl-3 md:border-l border-white/[0.08] flex items-center gap-2 pl-2 pr-1.5 py-1">
+      <Skeleton className="w-7 h-7 rounded-full" />
+      <Skeleton className="hidden sm:block h-3.5 w-16 rounded" />
+    </div>
+  </>
+);
 
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading, checkAuthSession, logout } = useAuthStore();
@@ -74,10 +131,26 @@ const AppContent: React.FC = () => {
     getPlaylistIdFromPath,
   );
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
+  const hasSessionHint = useMemo(() => hasAuthSessionHint(), []);
 
   useEffect(() => {
     checkAuthSession();
   }, [checkAuthSession]);
+
+  // Preload the active route chunk in parallel with auth session refresh for returning users
+  useEffect(() => {
+    if (!hasSessionHint) {
+      return;
+    }
+    if (currentRoute === 'library') {
+      void import('./components/pages/library/LibraryPage');
+    } else if (currentRoute === 'playlist-detail') {
+      void import('./components/pages/playlists/detail/PlaylistDetailPage');
+    } else if (currentRoute === 'home' || currentRoute === null) {
+      void import('./components/pages/home/HomePage');
+    }
+    void import('./components/pages/player/GlobalPlayer');
+  }, [hasSessionHint, currentRoute]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -204,74 +277,120 @@ const AppContent: React.FC = () => {
 
   if (currentRoute === 'privacy') {
     return (
-      <PrivacyPolicyPage
-        onBack={navigateBackFromLegal}
-        onNavigateLegal={navigateToLegal}
-        backButtonLabel={legalBackLabel}
-      />
+      <Suspense fallback={<FullScreenFallback />}>
+        <PrivacyPolicyPage
+          onBack={navigateBackFromLegal}
+          onNavigateLegal={navigateToLegal}
+          backButtonLabel={legalBackLabel}
+        />
+      </Suspense>
     );
   }
 
   if (currentRoute === 'terms') {
     return (
-      <TermsOfServicePage
-        onBack={navigateBackFromLegal}
-        onNavigateLegal={navigateToLegal}
-        backButtonLabel={legalBackLabel}
-      />
+      <Suspense fallback={<FullScreenFallback />}>
+        <TermsOfServicePage
+          onBack={navigateBackFromLegal}
+          onNavigateLegal={navigateToLegal}
+          backButtonLabel={legalBackLabel}
+        />
+      </Suspense>
     );
   }
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#08090a] flex flex-col items-center justify-center gap-3">
-        <div className="w-7 h-7 border-2 border-[#5e6ad2] border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-neutral-400">뮤직허브 불러오는 중...</p>
-      </div>
+  const activeRouteSkeleton =
+    currentRoute === 'library' ? (
+      <LibraryPageSkeleton />
+    ) : currentRoute === 'playlist-detail' ? (
+      <PlaylistDetailSkeleton />
+    ) : (
+      <HomePageSkeleton />
     );
+
+  if (isLoading) {
+    const isAuthenticatedRoute =
+      currentRoute === 'library' ||
+      currentRoute === 'playlist-detail' ||
+      currentRoute === 'admin-users' ||
+      currentRoute === 'extractions';
+
+    if (hasSessionHint || isAuthenticatedRoute) {
+      const loadingSidebar = (
+        <AppSidebar
+          currentRoute={currentRoute}
+          onNavigateHome={navigateToHome}
+          onNavigateLibrary={navigateToLibrary}
+          onNavigateAbout={navigateToAbout}
+          user={null}
+        />
+      );
+
+      return (
+        <AppLayout sidebar={loadingSidebar} headerRight={<HeaderStatusSkeleton />}>
+          {activeRouteSkeleton}
+        </AppLayout>
+      );
+    }
+
+    return <FullScreenFallback />;
   }
 
   // Top-level /login route: Accessible even when authenticated
   if (currentRoute === 'login') {
     return (
-      <LoginPage
-        currentUser={user}
-        onLoginSuccess={handleLoginSuccess}
-        onNavigateLegal={navigateToLegal}
-        onBackToLanding={navigateBack}
-        onBackToLibrary={handleLoginSuccess}
-      />
+      <Suspense fallback={<FullScreenFallback />}>
+        <LoginPage
+          currentUser={user}
+          onLoginSuccess={handleLoginSuccess}
+          onNavigateLegal={navigateToLegal}
+          onBackToLanding={navigateBack}
+          onBackToLibrary={handleLoginSuccess}
+        />
+      </Suspense>
     );
   }
 
   if (currentRoute === 'about') {
     return (
-      <LandingPage
-        isAuthenticated={isAuthenticated}
-        onLogin={isAuthenticated ? navigateBack : navigateToLogin}
-        onNavigateLegal={navigateToLegal}
-      />
+      <Suspense fallback={<FullScreenFallback />}>
+        <LandingPage
+          isAuthenticated={isAuthenticated}
+          onLogin={isAuthenticated ? navigateBack : navigateToLogin}
+          onNavigateLegal={navigateToLegal}
+        />
+      </Suspense>
     );
   }
 
   if (!isAuthenticated) {
     // Default entry point for unauthenticated visitors is the landing intro page
     return (
-      <LandingPage
-        isAuthenticated={false}
-        onLogin={navigateToLogin}
-        onNavigateLegal={navigateToLegal}
-      />
+      <Suspense fallback={<FullScreenFallback />}>
+        <LandingPage
+          isAuthenticated={false}
+          onLogin={navigateToLogin}
+          onNavigateLegal={navigateToLegal}
+        />
+      </Suspense>
     );
   }
 
   if (currentRoute === 'admin-users' && user?.role === 'ADMIN') {
-    return <AdminUsersPage onBack={navigateBack} />;
+    return (
+      <Suspense fallback={<FullScreenFallback />}>
+        <AdminUsersPage onBack={navigateBack} />
+      </Suspense>
+    );
   }
 
   if (currentRoute === 'extractions') {
     if (user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') {
-      return <ExtractionPage onBack={navigateBack} />;
+      return (
+        <Suspense fallback={<FullScreenFallback />}>
+          <ExtractionPage onBack={navigateBack} />
+        </Suspense>
+      );
     }
     // Stealth 404 behavior: unauthorized users are redirected to /
     if (window.location.pathname !== '/') {
@@ -316,25 +435,37 @@ const AppContent: React.FC = () => {
 
   return (
     <>
-      <AppLayout sidebar={sidebar} headerRight={headerRight} bottomBar={<GlobalPlayer />}>
-        {currentRoute === 'library' ? (
-          <LibraryPage onNavigateExtraction={navigateToExtraction} />
-        ) : currentRoute === 'playlist-detail' && selectedPlaylistId !== null ? (
-          <PlaylistDetailPage playlistId={selectedPlaylistId} onBack={navigateToHome} />
-        ) : (
-          <HomePage
-            onNavigateLibrary={navigateToLibrary}
-            onNavigatePlaylist={navigateToPlaylist}
-            onNavigateExtraction={navigateToExtraction}
-          />
-        )}
+      <AppLayout
+        sidebar={sidebar}
+        headerRight={headerRight}
+        bottomBar={
+          <Suspense fallback={null}>
+            <GlobalPlayer />
+          </Suspense>
+        }
+      >
+        <Suspense fallback={activeRouteSkeleton}>
+          {currentRoute === 'library' ? (
+            <LibraryPage onNavigateExtraction={navigateToExtraction} />
+          ) : currentRoute === 'playlist-detail' && selectedPlaylistId !== null ? (
+            <PlaylistDetailPage playlistId={selectedPlaylistId} onBack={navigateToHome} />
+          ) : (
+            <HomePage
+              onNavigateLibrary={navigateToLibrary}
+              onNavigatePlaylist={navigateToPlaylist}
+              onNavigateExtraction={navigateToExtraction}
+            />
+          )}
+        </Suspense>
       </AppLayout>
-      {user ? (
-        <AccountSecurityModal
-          isOpen={isSecurityModalOpen}
-          onClose={() => setIsSecurityModalOpen(false)}
-          userEmail={user.email}
-        />
+      {user && isSecurityModalOpen ? (
+        <Suspense fallback={null}>
+          <AccountSecurityModal
+            isOpen={isSecurityModalOpen}
+            onClose={() => setIsSecurityModalOpen(false)}
+            userEmail={user.email}
+          />
+        </Suspense>
       ) : null}
     </>
   );
@@ -342,14 +473,12 @@ const AppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={150}>
-          <AppContent />
-          <FloatingTagSyncWidget />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </GoogleOAuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider delayDuration={150}>
+        <AppContent />
+        <FloatingTagSyncWidget />
+      </TooltipProvider>
+    </QueryClientProvider>
   );
 };
 

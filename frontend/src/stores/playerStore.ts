@@ -19,6 +19,7 @@ export interface PlayTrackOptions {
   targetIndex?: number;
   preserveShuffle?: boolean;
   shuffle?: boolean;
+  initialTimeSec?: number;
 }
 
 export interface AddToQueueResult {
@@ -211,6 +212,7 @@ const prefetchNextTrackFromState = (state: {
 
 // Monotonically increasing counter to prevent race conditions during rapid track skipping
 let playSequenceCounter = 0;
+let pendingResumeSeek: { seq: number; timeSec: number } | null = null;
 
 const PLAYBACK_SYNC_DEBOUNCE_MS = 2500;
 const PLAYBACK_SYNC_INTERVAL_MS = 10_000;
@@ -391,9 +393,9 @@ const syncMediaSessionPosition = (force = false) => {
 // Native HTML5 Audio singleton
 const initialVolume = loadSavedVolume();
 const audioElement = new Audio();
-// Use 'auto' preload to ensure mobile browsers buffer beyond the initial chunk,
-// preventing 1-second underruns when the device locks or enters background.
-audioElement.preload = 'auto';
+// Start with 'none' so restored sessions do not eagerly download audio until the user hits play;
+// switched to 'auto' when active playback begins to prevent background/lockscreen underruns.
+audioElement.preload = 'none';
 audioElement.volume = initialVolume;
 audioElement.muted = initialVolume === 0;
 
@@ -457,6 +459,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
   // Setup audio event listeners
   audioElement.addEventListener('timeupdate', () => {
+    if (pendingResumeSeek && pendingResumeSeek.seq === playSequenceCounter) {
+      return;
+    }
     set({ currentTime: audioElement.currentTime });
     if (!audioElement.paused && audioElement.readyState >= 3) {
       syncMediaSessionPosition(false);
@@ -521,6 +526,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   });
 
   audioElement.addEventListener('loadedmetadata', () => {
+    if (pendingResumeSeek && pendingResumeSeek.seq === playSequenceCounter) {
+      const dur = audioElement.duration;
+      const targetTime =
+        !isNaN(dur) && isFinite(dur) && dur > 0
+          ? Math.min(pendingResumeSeek.timeSec, dur)
+          : pendingResumeSeek.timeSec;
+      pendingResumeSeek = null;
+      if (targetTime > 0) {
+        audioElement.currentTime = targetTime;
+        set({ currentTime: targetTime });
+      }
+    }
     if (!isNaN(audioElement.duration)) {
       set({ duration: audioElement.duration, isLoading: false });
       resetMediaSessionSync();
@@ -603,6 +620,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   });
 
   audioElement.addEventListener('error', () => {
+    pendingResumeSeek = null;
     set({ isPlaying: false, isLoading: false });
     syncMediaSessionPlaybackState(false);
   });
@@ -638,6 +656,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       let targetIndex: number | undefined;
       let preserveShuffle = false;
       let shuffleOption: boolean | undefined;
+      let initialTimeSec = 0;
 
       if (Array.isArray(playlistOrOptions)) {
         playlist = playlistOrOptions;
@@ -648,6 +667,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         targetIndex = playlistOrOptions.targetIndex;
         preserveShuffle = playlistOrOptions.preserveShuffle ?? false;
         shuffleOption = playlistOrOptions.shuffle;
+        if (
+          typeof playlistOrOptions.initialTimeSec === 'number' &&
+          playlistOrOptions.initialTimeSec > 0
+        ) {
+          initialTimeSec = playlistOrOptions.initialTimeSec;
+        }
       }
 
       let updatedQueue = state.queue;
@@ -727,6 +752,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       hasPrefetchedForCurrentTrack = false;
       hasRecordedPlayForCurrentTrack = false;
+      audioElement.preload = 'auto';
+      pendingResumeSeek = initialTimeSec > 0 ? { seq: currentSeq, timeSec: initialTimeSec } : null;
 
       set({
         currentTrack: track,
@@ -738,7 +765,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         queueIndex: newIndex,
         isShuffle: nextIsShuffle,
         isLoading: true,
-        currentTime: 0,
+        currentTime: initialTimeSec,
       });
 
       syncMediaSessionMetadata(track, () => get().currentTrack?.id);
@@ -753,6 +780,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Immediately assign src and play synchronously without pausing first,
         // avoiding audio session tear-down and background tab suspension on mobile OS.
         audioElement.src = cached.playUrl;
+        if (initialTimeSec > 0) {
+          audioElement.currentTime = initialTimeSec;
+        }
         resetMediaSessionSync();
 
         try {
@@ -797,6 +827,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
 
         audioElement.src = playUrl;
+        if (initialTimeSec > 0) {
+          audioElement.currentTime = initialTimeSec;
+        }
         await audioElement.play();
 
         if (currentSeq !== playSequenceCounter) {
@@ -825,7 +858,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     togglePlay: () => {
-      const { isPlaying, currentTrack, streamUrl, queueIndex } = get();
+      const { isPlaying, currentTrack, streamUrl, queueIndex, currentTime } = get();
       if (!currentTrack) {
         return;
       }
@@ -836,6 +869,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         void get().playTrack(currentTrack, {
           targetIndex: Math.max(0, queueIndex),
           preserveShuffle: true,
+          initialTimeSec: currentTime > 0 ? currentTime : undefined,
         });
       } else {
         audioElement.play().catch(() => {
@@ -851,12 +885,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     resume: () => {
-      const { currentTrack, streamUrl, queueIndex } = get();
+      const { currentTrack, streamUrl, queueIndex, currentTime } = get();
       if (currentTrack) {
         if (!streamUrl || !audioElement.src) {
           void get().playTrack(currentTrack, {
             targetIndex: Math.max(0, queueIndex),
             preserveShuffle: true,
+            initialTimeSec: currentTime > 0 ? currentTime : undefined,
           });
           return;
         }
@@ -870,7 +905,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isNaN(timeInSeconds)) {
         return;
       }
-      audioElement.currentTime = timeInSeconds;
+      if (get().streamUrl && audioElement.src) {
+        audioElement.currentTime = timeInSeconds;
+      }
       set({ currentTime: timeInSeconds });
       syncMediaSessionPosition(true);
       schedulePlaybackSync();
@@ -918,8 +955,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       lastPlaybackSyncAt = Date.now();
       const posSeconds = state.currentPositionMs / 1000;
+      const durationSec = state.currentTrack?.durationMs ? state.currentTrack.durationMs / 1000 : 0;
+
+      // Restore metadata and timeline only; defer stream URL fetch & audio buffering until playback starts.
       set({
         currentTrack: state.currentTrack,
+        streamUrl: null,
         queue: [...state.queue],
         shuffledQueue: [...state.shuffledQueue],
         queueSlotIds: state.queue.map(() => null),
@@ -929,29 +970,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         isShuffle: state.isShuffle,
         repeatMode: state.repeatMode,
         currentTime: posSeconds,
+        duration: durationSec,
         isPlaying: false,
+        isLoading: false,
       });
 
       if (state.currentTrack) {
         resetMediaSessionSync();
         syncMediaSessionMetadata(state.currentTrack, () => get().currentTrack?.id);
-        musicApi
-          .getPlayUrl(state.currentTrack.id)
-          .then(({ playUrl, durationMs }) => {
-            audioElement.src = playUrl;
-            audioElement.currentTime = posSeconds;
-            set({
-              streamUrl: playUrl,
-              duration: durationMs ? durationMs / 1000 : 0,
-              currentTime: posSeconds,
-              isPlaying: false,
-              isLoading: false,
-            });
-            prefetchNextTrack();
-          })
-          .catch(() => {
-            set({ isLoading: false });
-          });
       }
     },
 
