@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
+import { GoogleLogin, GoogleOAuthProvider, type CredentialResponse } from '@react-oauth/google';
 import {
   ShieldCheck,
   Lock,
@@ -17,6 +17,7 @@ import { Button } from '../atoms/Button';
 import { Input } from '../atoms/Input';
 import { Badge } from '../atoms/Badge';
 import { userApi } from '../../api/userApi';
+import { GOOGLE_CLIENT_ID } from '../../api/authApi';
 import type { SetPasswordRequest, UserIdentitiesResponse } from '../../types/auth';
 
 export interface AccountSecurityModalProps {
@@ -309,14 +310,16 @@ export const AccountSecurityModal: React.FC<AccountSecurityModalProps> = ({
                 <div className="pt-2 border-t border-white/[0.05] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <span className="text-xs text-neutral-400">현재 계정에 Google 계정 추가:</span>
                   <div className="scale-90 origin-left sm:origin-right">
-                    <GoogleLogin
-                      onSuccess={handleGoogleSuccess}
-                      onError={() => setGoogleActionError('Google 계정 인증이 취소되었습니다.')}
-                      theme="filled_black"
-                      shape="pill"
-                      size="medium"
-                      text="continue_with"
-                    />
+                    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+                      <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={() => setGoogleActionError('Google 계정 인증이 취소되었습니다.')}
+                        theme="filled_black"
+                        shape="pill"
+                        size="medium"
+                        text="continue_with"
+                      />
+                    </GoogleOAuthProvider>
                   </div>
                 </div>
               ) : null}

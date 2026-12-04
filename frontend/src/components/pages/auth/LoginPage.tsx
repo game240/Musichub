@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
+import { GoogleLogin, GoogleOAuthProvider, type CredentialResponse } from '@react-oauth/google';
 import {
   Disc3,
   Cloud,
@@ -16,7 +16,7 @@ import {
 import axios from 'axios';
 import type { UserDto } from '../../../types/auth';
 import { useAuthStore } from '../../../stores/authStore';
-import { authApi } from '../../../api/authApi';
+import { authApi, GOOGLE_CLIENT_ID } from '../../../api/authApi';
 import { Button } from '../../atoms/Button';
 import { Input } from '../../atoms/Input';
 
@@ -525,14 +525,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         {/* Google Login Provider */}
         <div className="w-full flex justify-center mb-2">
-          <GoogleLogin
-            onSuccess={handleGoogleSuccess}
-            onError={handleGoogleError}
-            theme="filled_black"
-            shape="pill"
-            size="large"
-            width="100%"
-          />
+          <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={handleGoogleError}
+              theme="filled_black"
+              shape="pill"
+              size="large"
+              width="100%"
+            />
+          </GoogleOAuthProvider>
         </div>
 
         {/* Legal Consent Notice */}

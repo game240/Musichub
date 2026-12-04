@@ -6,6 +6,10 @@ import type {
   LocalRegisterRequest,
 } from '../types/auth';
 
+export const GOOGLE_CLIENT_ID =
+  (import.meta.env.VITE_GOOGLE_CLIENT_ID as string) ||
+  'your-google-client-id.apps.googleusercontent.com';
+
 export const authApi = {
   async loginWithLocal(data: LocalLoginRequest): Promise<AuthResponse> {
     const response = await apiClient.post<AuthResponse>('/auth/login', data);
