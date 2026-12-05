@@ -28,6 +28,14 @@ export const extractionApi = {
   },
 
   /**
+   * 진행 중인(활성) 내 추출 작업 목록 조회
+   */
+  async listActiveExtractions(): Promise<ExtractionJobDto[]> {
+    const response = await apiClient.get<ExtractionJobDto[]>('/extractions/active');
+    return response.data;
+  },
+
+  /**
    * 진행 중인 추출 작업 취소(중단)
    */
   async cancelExtraction(id: number): Promise<ExtractionJobDto> {

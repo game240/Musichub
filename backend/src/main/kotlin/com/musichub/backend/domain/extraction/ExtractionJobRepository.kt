@@ -13,7 +13,8 @@ interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
     @Query("SELECT j FROM ExtractionJob j JOIN FETCH j.user WHERE j.id = :id")
     fun findWithUserById(@Param("id") id: Long): Optional<ExtractionJob>
 
-    fun findByIdAndUserId(id: Long, userId: Long): Optional<ExtractionJob>
+    @Query("SELECT j FROM ExtractionJob j LEFT JOIN FETCH j.musicFile WHERE j.id = :id AND j.user.id = :userId")
+    fun findByIdAndUserId(@Param("id") id: Long, @Param("userId") userId: Long): Optional<ExtractionJob>
 
     @Query("SELECT j.status FROM ExtractionJob j WHERE j.id = :id")
     fun findStatusById(@Param("id") id: Long): Optional<ExtractionJobStatus>
@@ -32,7 +33,14 @@ interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
     )
     fun findNextPendingJobForUpdate(): Optional<ExtractionJob>
 
-    fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<ExtractionJob>
+    @Query("SELECT j FROM ExtractionJob j LEFT JOIN FETCH j.musicFile WHERE j.user.id = :userId ORDER BY j.createdAt DESC")
+    fun findAllByUserIdOrderByCreatedAtDesc(@Param("userId") userId: Long): List<ExtractionJob>
+
+    @Query("SELECT j FROM ExtractionJob j WHERE j.user.id = :userId AND j.status IN :statuses ORDER BY j.createdAt DESC")
+    fun findActiveByUserIdOrderByCreatedAtDesc(
+        @Param("userId") userId: Long,
+        @Param("statuses") statuses: Collection<ExtractionJobStatus>
+    ): List<ExtractionJob>
 
     @Modifying
     @Transactional

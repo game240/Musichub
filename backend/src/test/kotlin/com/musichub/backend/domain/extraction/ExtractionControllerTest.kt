@@ -111,4 +111,29 @@ class ExtractionControllerTest {
         assertEquals(38, response.body?.get(0)?.progressPercent)
         assertEquals(67, response.body?.get(1)?.progressPercent)
     }
+
+    @Test
+    @DisplayName("진행 중인 작업 목록(/active) 조회 시 활성 상태 작업만 progressPercent와 함께 반환한다")
+    fun `listActiveExtractions returns active jobs with progressPercent`() {
+        val activeJob = ExtractionJob(
+            id = 21L,
+            user = testUser,
+            sourceUrl = "https://youtube.com/watch?v=active",
+            status = ExtractionJobStatus.UPLOADING
+        )
+        given(
+            extractionJobRepository.findActiveByUserIdOrderByCreatedAtDesc(
+                1L,
+                ExtractionController.ACTIVE_STATUSES
+            )
+        ).willReturn(listOf(activeJob))
+        given(extractionService.getProgressPercent(activeJob)).willReturn(91)
+
+        val response = extractionController.listActiveExtractions(downloaderPrincipal)
+
+        assertEquals(200, response.statusCode.value())
+        assertEquals(1, response.body?.size)
+        assertEquals(21L, response.body?.get(0)?.id)
+        assertEquals(91, response.body?.get(0)?.progressPercent)
+    }
 }
