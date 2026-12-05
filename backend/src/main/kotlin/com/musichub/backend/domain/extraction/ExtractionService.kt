@@ -12,10 +12,15 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.nio.file.Files
+import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 @Service
 class ExtractionService(
@@ -29,10 +34,22 @@ class ExtractionService(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val activeProcesses = ConcurrentHashMap<Long, Process>()
     private val cancelledJobIds = ConcurrentHashMap.newKeySet<Long>()
+    private val jobProgressMap = ConcurrentHashMap<Long, Int>()
+    private val convertingStartedAtMap = ConcurrentHashMap<Long, Instant>()
 
     companion object {
         private const val MAX_STORAGE_BYTES = 2L * 1024 * 1024 * 1024 // 2.0 GB
         private const val ESTIMATED_TRACK_BYTES = 10L * 1024 * 1024 // 10 MB
+
+        internal const val PENDING_PERCENT = 1
+        internal const val DOWNLOADING_MIN_PERCENT = 15
+        internal const val DOWNLOADING_MAX_PERCENT = 54
+        internal const val CONVERTING_MIN_PERCENT = 55
+        internal const val CONVERTING_MAX_PERCENT = 83
+        internal const val UPLOADING_MIN_PERCENT = 85
+        internal const val UPLOADING_MAX_PERCENT = 99
+        private const val CONVERTING_CURVE_SPAN = 28.0
+        private const val CONVERTING_HALF_LIFE_MS = 8000.0
     }
 
     @Transactional
@@ -63,6 +80,7 @@ class ExtractionService(
         }
 
         cancelledJobIds.add(jobId)
+        clearProgressTracking(jobId)
         val activeProcess = activeProcesses[jobId]
         if (activeProcess != null && activeProcess.isAlive) {
             logger.info("취소 요청으로 yt-dlp 프로세스 강제 종료: jobId={}", jobId)
@@ -71,6 +89,49 @@ class ExtractionService(
 
         job.markCancelled()
         return extractionJobRepository.save(job)
+    }
+
+    fun getProgressPercent(job: ExtractionJob): Int = getProgressPercent(job, Instant.now())
+
+    internal fun getProgressPercent(job: ExtractionJob, now: Instant): Int {
+        return when (job.status) {
+            ExtractionJobStatus.PENDING -> PENDING_PERCENT
+            ExtractionJobStatus.DOWNLOADING ->
+                maxOf(jobProgressMap[job.id] ?: DOWNLOADING_MIN_PERCENT, DOWNLOADING_MIN_PERCENT)
+                    .coerceAtMost(DOWNLOADING_MAX_PERCENT)
+            ExtractionJobStatus.CONVERTING -> {
+                val startedAt = convertingStartedAtMap[job.id]
+                val timeEstimate = if (startedAt != null) {
+                    val elapsedMs = Duration.between(startedAt, now).toMillis().coerceAtLeast(0L)
+                    CONVERTING_MIN_PERCENT +
+                        ((CONVERTING_CURVE_SPAN * elapsedMs) / (elapsedMs + CONVERTING_HALF_LIFE_MS)).toInt()
+                } else {
+                    CONVERTING_MIN_PERCENT
+                }
+                val stored = jobProgressMap[job.id] ?: CONVERTING_MIN_PERCENT
+                maxOf(stored, timeEstimate).coerceIn(CONVERTING_MIN_PERCENT, CONVERTING_MAX_PERCENT)
+            }
+            ExtractionJobStatus.UPLOADING ->
+                maxOf(jobProgressMap[job.id] ?: UPLOADING_MIN_PERCENT, UPLOADING_MIN_PERCENT)
+                    .coerceAtMost(UPLOADING_MAX_PERCENT)
+            ExtractionJobStatus.COMPLETED -> 100
+            ExtractionJobStatus.FAILED, ExtractionJobStatus.CANCELLED -> 0
+        }
+    }
+
+    internal fun updateProgress(jobId: Long, percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        jobProgressMap.merge(jobId, clamped) { existing, incoming -> maxOf(existing, incoming) }
+    }
+
+    internal fun markConvertingStarted(jobId: Long, startedAt: Instant = Instant.now()) {
+        convertingStartedAtMap.putIfAbsent(jobId, startedAt)
+        updateProgress(jobId, CONVERTING_MIN_PERCENT)
+    }
+
+    private fun clearProgressTracking(jobId: Long) {
+        jobProgressMap.remove(jobId)
+        convertingStartedAtMap.remove(jobId)
     }
 
     @Transactional
@@ -105,7 +166,7 @@ class ExtractionService(
 
     private fun isCancelled(jobId: Long): Boolean {
         if (cancelledJobIds.contains(jobId)) return true
-        val status = extractionJobRepository.findStatusById(jobId)?.orElse(null)
+        val status = extractionJobRepository.findStatusById(jobId).orElse(null)
         return status == ExtractionJobStatus.CANCELLED
     }
 
@@ -140,9 +201,43 @@ class ExtractionService(
             }
 
             logger.info("추출 작업 비동기 처리 시작: jobId={}", jobId)
+            updateProgress(jobId, DOWNLOADING_MIN_PERCENT)
+
+            val convertingTransitioned = AtomicBoolean(false)
+            val progressListener = object : ExtractionProgressListener {
+                override fun onDownloadProgress(percent: Double) {
+                    if (convertingTransitioned.get()) return
+                    val span = DOWNLOADING_MAX_PERCENT - DOWNLOADING_MIN_PERCENT
+                    val mapped = DOWNLOADING_MIN_PERCENT + ((percent * span) / 100.0).roundToInt()
+                    updateProgress(jobId, mapped.coerceIn(DOWNLOADING_MIN_PERCENT, DOWNLOADING_MAX_PERCENT))
+                }
+
+                override fun onPostProcessStage(stage: PostProcessStage) {
+                    if (convertingTransitioned.compareAndSet(false, true)) {
+                        markConvertingStarted(jobId)
+                        val updated = extractionJobRepository.updateStatusIfActive(
+                            jobId,
+                            ExtractionJobStatus.CONVERTING,
+                            Instant.now()
+                        )
+                        if (updated == 0 || isCancelled(jobId)) {
+                            logger.info("CONVERTING 전환 중 취소 감지: jobId={}", jobId)
+                            activeProcesses[jobId]?.destroyForcibly()
+                            return
+                        }
+                    }
+
+                    val stageFloor = when (stage) {
+                        PostProcessStage.EXTRACT_AUDIO -> CONVERTING_MIN_PERCENT
+                        PostProcessStage.METADATA -> 68
+                        PostProcessStage.EMBED_THUMBNAIL -> 76
+                    }
+                    updateProgress(jobId, stageFloor)
+                }
+            }
 
             // 1. 다운로드 및 MP3 변환
-            val extractResult = mediaExtractor.extractAudio(job.sourceUrl, tempDir) { proc ->
+            val extractResult = mediaExtractor.extractAudio(job.sourceUrl, tempDir, progressListener) { proc ->
                 if (cancelledJobIds.contains(jobId)) {
                     proc.destroyForcibly()
                 } else {
@@ -158,16 +253,23 @@ class ExtractionService(
             val audioFile = extractResult.audioFile
             val fileSize = audioFile.length()
 
-            // 2. 메타데이터 파싱 (취소되지 않은 경우에만 CONVERTING 업데이트)
-            val updatedToConverting = extractionJobRepository.updateStatusIfActive(
-                jobId,
-                ExtractionJobStatus.CONVERTING,
-                Instant.now()
-            )
-            if (updatedToConverting == 0 || isCancelled(jobId)) {
-                logger.info("CONVERTING 단계 전 취소 감지: jobId={}", jobId)
+            // 2. 메타데이터 파싱 (yt-dlp 로그에서 아직 전환되지 않은 경우에만 CONVERTING 업데이트)
+            if (convertingTransitioned.compareAndSet(false, true)) {
+                markConvertingStarted(jobId)
+                val updatedToConverting = extractionJobRepository.updateStatusIfActive(
+                    jobId,
+                    ExtractionJobStatus.CONVERTING,
+                    Instant.now()
+                )
+                if (updatedToConverting == 0 || isCancelled(jobId)) {
+                    logger.info("CONVERTING 단계 전 취소 감지: jobId={}", jobId)
+                    return
+                }
+            } else if (isCancelled(jobId)) {
+                logger.info("메타데이터 파싱 전 취소 감지: jobId={}", jobId)
                 return
             }
+            updateProgress(jobId, 82)
             val metadata = metadataReader.read(audioFile)
 
             // 3. R2 업로드 (취소되지 않은 경우에만 UPLOADING 업데이트)
@@ -180,12 +282,18 @@ class ExtractionService(
                 logger.info("UPLOADING 단계 전 취소 감지: jobId={}", jobId)
                 return
             }
+            updateProgress(jobId, UPLOADING_MIN_PERCENT)
 
             val uniqueId = UUID.randomUUID().toString()
             val audioKey = "users/${job.user.id}/audio/$uniqueId.mp3"
-            audioFile.inputStream().use { stream ->
+            ProgressTrackingInputStream(audioFile.inputStream(), fileSize) { uploadRatioPercent ->
+                val span = (UPLOADING_MAX_PERCENT - 1) - UPLOADING_MIN_PERCENT
+                val mapped = UPLOADING_MIN_PERCENT + ((uploadRatioPercent * span) / 100.0).roundToInt()
+                updateProgress(jobId, mapped.coerceIn(UPLOADING_MIN_PERCENT, UPLOADING_MAX_PERCENT - 1))
+            }.use { stream ->
                 storageService.upload(audioKey, stream, fileSize, "audio/mpeg")
             }
+            updateProgress(jobId, UPLOADING_MAX_PERCENT)
 
             var artworkKey: String? = null
             var artworkMime: String? = null
@@ -263,7 +371,7 @@ class ExtractionService(
             }
             logger.error("추출 작업 실패: jobId={}, error={}", jobId, e.message, e)
             val isRetryable = isRetryableException(e)
-            val currentStatus = extractionJobRepository.findStatusById(jobId)?.orElse(null)
+            val currentStatus = extractionJobRepository.findStatusById(jobId).orElse(null)
             if (currentStatus != ExtractionJobStatus.CANCELLED) {
                 job.markFailed(e.message ?: "알 수 없는 오류", isRetryable = isRetryable)
                 extractionJobRepository.save(job)
@@ -271,6 +379,7 @@ class ExtractionService(
         } finally {
             activeProcesses.remove(jobId)
             cancelledJobIds.remove(jobId)
+            clearProgressTracking(jobId)
             tempDir.deleteRecursively()
         }
     }
@@ -285,5 +394,40 @@ class ExtractionService(
                 msg.contains("스트리밍") ||
                 msg.contains("저작권") ||
                 msg.contains("빈 파일"))
+    }
+}
+
+private class ProgressTrackingInputStream(
+    delegate: InputStream,
+    private val totalBytes: Long,
+    private val onProgress: (Int) -> Unit
+) : FilterInputStream(delegate) {
+    private var bytesRead: Long = 0
+    private var lastReportedPercent: Int = -1
+
+    override fun read(): Int {
+        val byteRead = super.read()
+        if (byteRead != -1) {
+            recordRead(1)
+        }
+        return byteRead
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val count = super.read(b, off, len)
+        if (count > 0) {
+            recordRead(count.toLong())
+        }
+        return count
+    }
+
+    private fun recordRead(delta: Long) {
+        bytesRead += delta
+        if (totalBytes <= 0) return
+        val percent = ((bytesRead * 100L) / totalBytes).toInt().coerceIn(0, 100)
+        if (percent > lastReportedPercent) {
+            lastReportedPercent = percent
+            onProgress(percent)
+        }
     }
 }

@@ -5,6 +5,7 @@ export interface ExtractionJobDto {
   id: number;
   sourceUrl: string;
   status: ExtractionJobStatus;
+  progressPercent: number;
   attempts: number;
   errorMessage: string | null;
   musicFileId: number | null;
