@@ -12,23 +12,54 @@ data class ExtractedMediaResult(
     val title: String?
 )
 
+enum class PostProcessStage {
+    EXTRACT_AUDIO,
+    METADATA,
+    EMBED_THUMBNAIL
+}
+
+interface ExtractionProgressListener {
+    fun onDownloadProgress(percent: Double) {}
+    fun onPostProcessStage(stage: PostProcessStage) {}
+}
+
 @Component
 class MediaExtractor {
 
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    companion object {
+        internal const val TITLE_PRINT_PREFIX = "MUSICHUB_TITLE:"
+        private val DOWNLOAD_PROGRESS_REGEX = Regex("""\[download]\s+(\d+(?:\.\d+)?)%""")
+    }
+
     fun extractAudio(
         url: String,
         workDir: File,
+        onProcessStarted: ((Process) -> Unit)? = null
+    ): ExtractedMediaResult = extractAudio(
+        url = url,
+        workDir = workDir,
+        progressListener = null,
+        onProcessStarted = onProcessStarted
+    )
+
+    fun extractAudio(
+        url: String,
+        workDir: File,
+        progressListener: ExtractionProgressListener?,
         onProcessStarted: ((Process) -> Unit)? = null
     ): ExtractedMediaResult {
         val outputTemplate = File(workDir, "audio.%(ext)s").absolutePath
 
         // yt-dlp 실행: 오디오만 추출, MP3 변환, 최고 품질, 썸네일/메타데이터 임베딩, 최대 30분 제한
-        // --print는 기본적으로 --simulate를 활성화하므로 반드시 --no-simulate를 명시해야 실제 다운로드가 진행됨
+        // --print는 기본적으로 --quiet을 활성화하므로 --no-quiet --newline --progress를 함께 전달해 실시간 진행률과 후처리 단계 로그를 수신
         val command = listOf(
             "yt-dlp",
             "--no-simulate",
+            "--no-quiet",
+            "--newline",
+            "--progress",
             "--extract-audio",
             "--audio-format", "mp3",
             "--audio-quality", "0",
@@ -37,7 +68,7 @@ class MediaExtractor {
             "--add-metadata",
             "--match-filter", "duration <= 1800",
             "--output", outputTemplate,
-            "--print", "title",
+            "--print", "${TITLE_PRINT_PREFIX}%(title)s",
             url
         )
 
@@ -64,10 +95,15 @@ class MediaExtractor {
                     val lines = mutableListOf<String>()
                     process.inputStream.bufferedReader().forEachLine { line ->
                         lines.add(line)
+                        val parsedTitle = processStdoutLine(line, progressListener)
+                        if (parsedTitle != null && titleOutput == null) {
+                            titleOutput = parsedTitle
+                        }
                     }
                     stdoutOutput = lines.joinToString("\n")
-                    // [download] 등의 접두어가 없는 첫 줄이 --print title로 출력된 제목
-                    titleOutput = lines.firstOrNull { !it.startsWith("[") && it.isNotBlank() }
+                    if (titleOutput == null) {
+                        titleOutput = lines.firstOrNull { !it.startsWith("[") && it.isNotBlank() }
+                    }
                 } catch (e: Exception) {
                     logger.debug("Stdout 읽기 중 예외: {}", e.message)
                 }
@@ -119,6 +155,42 @@ class MediaExtractor {
             audioFile = generatedFile,
             title = titleOutput?.trim()
         )
+    }
+
+    internal fun processStdoutLine(
+        rawLine: String,
+        progressListener: ExtractionProgressListener?
+    ): String? {
+        val line = rawLine.trim()
+        if (line.isEmpty()) return null
+
+        if (line.startsWith(TITLE_PRINT_PREFIX)) {
+            return line.removePrefix(TITLE_PRINT_PREFIX).trim().takeIf { it.isNotEmpty() }
+        }
+
+        if (progressListener != null) {
+            val downloadMatch = DOWNLOAD_PROGRESS_REGEX.find(line)
+            if (downloadMatch != null) {
+                downloadMatch.groupValues[1].toDoubleOrNull()?.let { percent ->
+                    progressListener.onDownloadProgress(percent.coerceIn(0.0, 100.0))
+                }
+                return null
+            }
+
+            when {
+                line.startsWith("[ExtractAudio]") || line.startsWith("[ffmpeg]") -> {
+                    progressListener.onPostProcessStage(PostProcessStage.EXTRACT_AUDIO)
+                }
+                line.startsWith("[Metadata]") -> {
+                    progressListener.onPostProcessStage(PostProcessStage.METADATA)
+                }
+                line.startsWith("[ThumbnailsConvertor]") || line.startsWith("[EmbedThumbnail]") -> {
+                    progressListener.onPostProcessStage(PostProcessStage.EMBED_THUMBNAIL)
+                }
+            }
+        }
+
+        return null
     }
 
     private fun parseFriendlyErrorMessage(rawError: String): String {

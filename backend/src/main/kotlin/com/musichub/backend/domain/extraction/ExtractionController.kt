@@ -15,6 +15,7 @@ data class ExtractionJobDto(
     val id: Long,
     val sourceUrl: String,
     val status: ExtractionJobStatus,
+    val progressPercent: Int,
     val attempts: Int,
     val errorMessage: String?,
     val musicFileId: Long?,
@@ -26,10 +27,11 @@ data class ExtractionJobDto(
     val createdAt: Instant
 ) {
     companion object {
-        fun from(entity: ExtractionJob): ExtractionJobDto = ExtractionJobDto(
+        fun from(entity: ExtractionJob, progressPercent: Int = 0): ExtractionJobDto = ExtractionJobDto(
             id = entity.id,
             sourceUrl = entity.sourceUrl,
             status = entity.status,
+            progressPercent = progressPercent,
             attempts = entity.attempts,
             errorMessage = entity.errorMessage,
             musicFileId = entity.musicFile?.id,
@@ -56,6 +58,13 @@ class ExtractionController(
             "^(https?://)?(www\\.|m\\.|music\\.)?(youtube\\.com/(watch\\?v=|shorts/|embed/)|youtu\\.be/)[a-zA-Z0-9_-]+.*$",
             RegexOption.IGNORE_CASE
         )
+
+        internal val ACTIVE_STATUSES = listOf(
+            ExtractionJobStatus.PENDING,
+            ExtractionJobStatus.DOWNLOADING,
+            ExtractionJobStatus.CONVERTING,
+            ExtractionJobStatus.UPLOADING
+        )
     }
 
     @PostMapping
@@ -72,7 +81,9 @@ class ExtractionController(
         }
 
         val job = extractionService.createJob(user.id, trimmedUrl)
-        return ResponseEntity.accepted().body(ExtractionJobDto.from(job))
+        return ResponseEntity.accepted().body(
+            ExtractionJobDto.from(job, extractionService.getProgressPercent(job))
+        )
     }
 
     @GetMapping("/{id}")
@@ -83,7 +94,9 @@ class ExtractionController(
         val job = extractionJobRepository.findByIdAndUserId(id, user.id)
             .orElseThrow { NoSuchElementException("추출 작업을 찾을 수 없습니다.") }
 
-        return ResponseEntity.ok(ExtractionJobDto.from(job))
+        return ResponseEntity.ok(
+            ExtractionJobDto.from(job, extractionService.getProgressPercent(job))
+        )
     }
 
     @PostMapping("/{id}/cancel")
@@ -92,7 +105,9 @@ class ExtractionController(
         @PathVariable id: Long
     ): ResponseEntity<ExtractionJobDto> {
         val job = extractionService.cancelJob(user.id, id)
-        return ResponseEntity.ok(ExtractionJobDto.from(job))
+        return ResponseEntity.ok(
+            ExtractionJobDto.from(job, extractionService.getProgressPercent(job))
+        )
     }
 
     @GetMapping
@@ -100,7 +115,16 @@ class ExtractionController(
         @AuthenticationPrincipal user: UserPrincipal
     ): ResponseEntity<List<ExtractionJobDto>> {
         val jobs = extractionJobRepository.findAllByUserIdOrderByCreatedAtDesc(user.id)
-            .map { ExtractionJobDto.from(it) }
+            .map { ExtractionJobDto.from(it, extractionService.getProgressPercent(it)) }
+        return ResponseEntity.ok(jobs)
+    }
+
+    @GetMapping("/active")
+    fun listActiveExtractions(
+        @AuthenticationPrincipal user: UserPrincipal
+    ): ResponseEntity<List<ExtractionJobDto>> {
+        val jobs = extractionJobRepository.findActiveByUserIdOrderByCreatedAtDesc(user.id, ACTIVE_STATUSES)
+            .map { ExtractionJobDto.from(it, extractionService.getProgressPercent(it)) }
         return ResponseEntity.ok(jobs)
     }
 

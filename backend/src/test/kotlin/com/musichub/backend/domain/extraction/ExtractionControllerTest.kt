@@ -95,4 +95,45 @@ class ExtractionControllerTest {
         assertEquals(200, response.statusCode.value())
         assertEquals(3, response.body?.get("deletedCount"))
     }
+
+    @Test
+    @DisplayName("작업 목록 조회 시 각 작업의 progressPercent를 DTO에 포함해 반환한다")
+    fun `listMyExtractions includes progressPercent from service`() {
+        val job1 = ExtractionJob(id = 11L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.DOWNLOADING)
+        val job2 = ExtractionJob(id = 12L, user = testUser, sourceUrl = "https://youtube.com/watch?v=2", status = ExtractionJobStatus.CONVERTING)
+        given(extractionJobRepository.findAllByUserIdOrderByCreatedAtDesc(1L)).willReturn(listOf(job1, job2))
+        given(extractionService.getProgressPercent(job1)).willReturn(38)
+        given(extractionService.getProgressPercent(job2)).willReturn(67)
+
+        val response = extractionController.listMyExtractions(downloaderPrincipal)
+
+        assertEquals(200, response.statusCode.value())
+        assertEquals(38, response.body?.get(0)?.progressPercent)
+        assertEquals(67, response.body?.get(1)?.progressPercent)
+    }
+
+    @Test
+    @DisplayName("진행 중인 작업 목록(/active) 조회 시 활성 상태 작업만 progressPercent와 함께 반환한다")
+    fun `listActiveExtractions returns active jobs with progressPercent`() {
+        val activeJob = ExtractionJob(
+            id = 21L,
+            user = testUser,
+            sourceUrl = "https://youtube.com/watch?v=active",
+            status = ExtractionJobStatus.UPLOADING
+        )
+        given(
+            extractionJobRepository.findActiveByUserIdOrderByCreatedAtDesc(
+                1L,
+                ExtractionController.ACTIVE_STATUSES
+            )
+        ).willReturn(listOf(activeJob))
+        given(extractionService.getProgressPercent(activeJob)).willReturn(91)
+
+        val response = extractionController.listActiveExtractions(downloaderPrincipal)
+
+        assertEquals(200, response.statusCode.value())
+        assertEquals(1, response.body?.size)
+        assertEquals(21L, response.body?.get(0)?.id)
+        assertEquals(91, response.body?.get(0)?.progressPercent)
+    }
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   Loader2,
   DownloadCloud,
@@ -62,75 +62,10 @@ export const ExtractionActiveJobCard: React.FC<ExtractionActiveJobCardProps> = (
   totalActiveCount = 1,
 }) => {
   const currentStep = getStepIndex(job.status);
-  const [progressPercent, setProgressPercent] = useState(1);
-
-  const getMinPercentForStatus = (status: ExtractionJobStatus): number => {
-    switch (status) {
-      case 'PENDING':
-        return 1;
-      case 'DOWNLOADING':
-        return 15;
-      case 'CONVERTING':
-        return 55;
-      case 'UPLOADING':
-        return 85;
-      case 'COMPLETED':
-        return 100;
-      default:
-        return 1;
-    }
-  };
-
   const displayedPercent =
     job.status === 'COMPLETED'
       ? 100
-      : Math.max(progressPercent, getMinPercentForStatus(job.status));
-
-  // 1%부터 시작하여 단계별로 부드럽게 증가하는 프로그레스 바
-  useEffect(() => {
-    if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
-      return;
-    }
-
-    let min = 1;
-    let max = 14;
-    let stepInterval = 800;
-
-    switch (job.status) {
-      case 'PENDING':
-        min = 1;
-        max = 14;
-        stepInterval = 800;
-        break;
-      case 'DOWNLOADING':
-        min = 15;
-        max = 52;
-        stepInterval = 550;
-        break;
-      case 'CONVERTING':
-        min = 55;
-        max = 82;
-        stepInterval = 450;
-        break;
-      case 'UPLOADING':
-        min = 85;
-        max = 97;
-        stepInterval = 300;
-        break;
-    }
-
-    const timer = setInterval(() => {
-      setProgressPercent((prev) => {
-        const base = Math.max(prev, min);
-        if (base < max) {
-          return base + 1;
-        }
-        return base;
-      });
-    }, stepInterval);
-
-    return () => clearInterval(timer);
-  }, [job.status]);
+      : Math.max(0, Math.min(100, job.progressPercent ?? 0));
 
   const canCancel =
     onCancel && job.status !== 'COMPLETED' && job.status !== 'FAILED' && job.status !== 'CANCELLED';
@@ -223,7 +158,7 @@ export const ExtractionActiveJobCard: React.FC<ExtractionActiveJobCardProps> = (
       {/* Progress Bar */}
       <div className="w-full bg-white/[0.06] rounded-full h-1.5 overflow-hidden mb-5">
         <div
-          className="bg-[#5e6ad2] h-full rounded-full transition-all duration-500 ease-out"
+          className="bg-[#5e6ad2] h-full rounded-full transition-all duration-700 ease-out"
           style={{ width: `${displayedPercent}%` }}
         />
       </div>
