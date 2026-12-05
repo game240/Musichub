@@ -1,0 +1,28 @@
+# Extraction Real Progress Implementation Plan
+
+- [x] Cut feature branch `feat/extraction-real-progress` from `dev`
+- [x] Write design specification (`docs/superpowers/specs/2026-12-05-extraction-real-progress-design.md`)
+- [ ] Backend: Update `MediaExtractor.kt`
+  - [ ] Add `--newline` and `--progress` flags to `yt-dlp` command while preserving `--print title` parsing
+  - [ ] Add `ExtractionProgressListener` (or callbacks + compatible overload) to parse `[download] X%` and post-processing markers (`[ExtractAudio]`, `[Metadata]`, `[EmbedThumbnail]`)
+- [ ] Backend: Update `ExtractionService.kt`
+  - [ ] Add `jobProgressMap` and `convertingStartedAtMap` (`ConcurrentHashMap`) for monotonic in-memory progress tracking
+  - [ ] Transition active job to `CONVERTING` when `[ExtractAudio]` starts and update milestone floors
+  - [ ] Wrap R2 audio upload stream with `ProgressTrackingInputStream` to report `85%..98%` upload progress
+  - [ ] Implement `getProgressPercent(job: ExtractionJob, now: Instant = Instant.now()): Int` including asymptotic `CONVERTING` time interpolation (`55%..83%`)
+  - [ ] Clean up progress maps in `cancelJob` and `processJobAsync` `finally` block
+- [ ] Backend: Update `ExtractionController.kt`
+  - [ ] Add `progressPercent: Int` to `ExtractionJobDto`
+  - [ ] Pass `extractionService.getProgressPercent(job)` when building DTOs in all extraction endpoints
+- [ ] Backend: Add and update unit tests
+  - [ ] Add `MediaExtractorTest.kt` for stdout progress/stage/title parsing
+  - [ ] Update `ExtractionServiceTest.kt` for `extractAudio` signature, monotonic progress, `CONVERTING` time interpolation, upload progress, and cleanup
+  - [ ] Update `ExtractionControllerTest.kt` for `progressPercent` mapping
+  - [ ] Run `./gradlew test`
+- [ ] Frontend: Update types and components
+  - [ ] Add `progressPercent: number` to `ExtractionJobDto` in `frontend/src/types/extraction.ts`
+  - [ ] Remove client-side progress `useState`/`setInterval` simulation in `ExtractionActiveJobCard.tsx` and render `job.progressPercent`
+  - [ ] Remove `key={displayedJob.id}` from `<ExtractionActiveJobCard>` in `ExtractionPage.tsx` to avoid remount flicker on job switch
+  - [ ] Run `pnpm run build` and `pnpm run lint`
+- [ ] Verify end-to-end behavior (item switching, route navigation, refresh, and cancellation)
+- [ ] Propose commit message and merge into `dev` with `--no-ff` after user approval
