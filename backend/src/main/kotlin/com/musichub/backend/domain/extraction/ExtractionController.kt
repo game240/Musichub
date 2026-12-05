@@ -58,6 +58,13 @@ class ExtractionController(
             "^(https?://)?(www\\.|m\\.|music\\.)?(youtube\\.com/(watch\\?v=|shorts/|embed/)|youtu\\.be/)[a-zA-Z0-9_-]+.*$",
             RegexOption.IGNORE_CASE
         )
+
+        internal val ACTIVE_STATUSES = listOf(
+            ExtractionJobStatus.PENDING,
+            ExtractionJobStatus.DOWNLOADING,
+            ExtractionJobStatus.CONVERTING,
+            ExtractionJobStatus.UPLOADING
+        )
     }
 
     @PostMapping
@@ -108,6 +115,15 @@ class ExtractionController(
         @AuthenticationPrincipal user: UserPrincipal
     ): ResponseEntity<List<ExtractionJobDto>> {
         val jobs = extractionJobRepository.findAllByUserIdOrderByCreatedAtDesc(user.id)
+            .map { ExtractionJobDto.from(it, extractionService.getProgressPercent(it)) }
+        return ResponseEntity.ok(jobs)
+    }
+
+    @GetMapping("/active")
+    fun listActiveExtractions(
+        @AuthenticationPrincipal user: UserPrincipal
+    ): ResponseEntity<List<ExtractionJobDto>> {
+        val jobs = extractionJobRepository.findActiveByUserIdOrderByCreatedAtDesc(user.id, ACTIVE_STATUSES)
             .map { ExtractionJobDto.from(it, extractionService.getProgressPercent(it)) }
         return ResponseEntity.ok(jobs)
     }

@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { YoutubeIcon } from '../../atoms/YoutubeIcon';
@@ -27,6 +27,12 @@ interface PendingDeletion {
   rollback: () => void;
 }
 
+const ACTIVE_POLL_INTERVAL_MS = 3000;
+const ACTIVE_STATUSES = ['PENDING', 'DOWNLOADING', 'CONVERTING', 'UPLOADING'] as const;
+
+const isActiveJobStatus = (status: ExtractionJobDto['status']): boolean =>
+  (ACTIVE_STATUSES as readonly string[]).includes(status);
+
 export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
   const addToast = useToastStore((state) => state.addToast);
   const updateTrackInfo = usePlayerStore((state) => state.updateTrackInfo);
@@ -35,6 +41,7 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
   const [editingTrack, setEditingTrack] = useState<MusicFileDto | null>(null);
   const [focusedJobId, setFocusedJobId] = useState<number | null>(null);
   const prevActiveJobIdsRef = useRef<Set<number>>(new Set());
+  const pendingFinishCheckIdsRef = useRef<Set<number>>(new Set());
 
   // Batch selection states
   const [selectedJobIds, setSelectedJobIds] = useState<Set<number>>(new Set());
@@ -68,63 +75,118 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
     };
   }, []);
 
-  // 1. 추출 작업 목록 조회 (스마트 조건부 2초 폴링)
+  // 1. 추출 작업 전체 히스토리 조회 (초기 로드 및 이벤트 발생 시 갱신)
   const {
-    data: jobs = [],
-    isFetching,
-    refetch,
+    data: historyJobs = [],
+    isFetching: isFetchingHistory,
+    refetch: refetchHistory,
   } = useQuery({
     queryKey: ['extractions'],
     queryFn: () => extractionApi.listMyExtractions(),
+    refetchOnWindowFocus: false,
+  });
+
+  // 2. 진행 중인 작업만 경량 폴링 (활성 작업이 있을 때만 3초 간격)
+  const {
+    data: activeJobsData = [],
+    isFetching: isFetchingActive,
+    refetch: refetchActive,
+  } = useQuery({
+    queryKey: ['extractions', 'active'],
+    queryFn: () => extractionApi.listActiveExtractions(),
     refetchInterval: (query) => {
       const data = query.state.data as ExtractionJobDto[] | undefined;
-      const hasActive =
-        data?.some((j) =>
-          ['PENDING', 'DOWNLOADING', 'CONVERTING', 'UPLOADING'].includes(j.status),
-        ) ?? false;
-      return hasActive ? 2000 : false;
+      const hasActive = data?.some((j) => isActiveJobStatus(j.status)) ?? false;
+      return hasActive ? ACTIVE_POLL_INTERVAL_MS : false;
     },
     refetchOnWindowFocus: false,
   });
 
-  // 2. 활성 작업 및 카드에 표시할 작업 감지
-  const activeJobs = jobs.filter((j) =>
-    ['PENDING', 'DOWNLOADING', 'CONVERTING', 'UPLOADING'].includes(j.status),
-  );
+  const isFetching = isFetchingHistory || isFetchingActive;
+  const refetch = useCallback(() => {
+    refetchHistory();
+    refetchActive();
+  }, [refetchHistory, refetchActive]);
+
+  // 3. 히스토리에 실시간 활성 상태/진행률 오버레이
+  const jobs = useMemo(() => {
+    if (activeJobsData.length === 0) return historyJobs;
+
+    const activeById = new Map(activeJobsData.map((j) => [j.id, j]));
+    const seenIds = new Set<number>();
+
+    const merged = historyJobs.map((job) => {
+      seenIds.add(job.id);
+      return activeById.get(job.id) ?? job;
+    });
+
+    const missingActive = activeJobsData.filter((job) => !seenIds.has(job.id));
+    if (missingActive.length === 0) return merged;
+
+    return [...missingActive, ...merged].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  }, [historyJobs, activeJobsData]);
+
+  // 4. 활성 작업 및 카드에 표시할 작업 감지
+  const activeJobs = useMemo(() => jobs.filter((j) => isActiveJobStatus(j.status)), [jobs]);
 
   const displayedJob =
     (focusedJobId ? jobs.find((j) => j.id === focusedJobId) : null) || activeJobs[0] || null;
 
-  // 3. 작업 완료 감지 시 토스트 알림 및 보관함 캐시 무효화
+  // 5-a. 활성 목록에서 빠진 작업이 감지되면 전체 히스토리 1회 재조회
   useEffect(() => {
-    const currentActiveIds = new Set(
-      jobs
-        .filter((j) => ['PENDING', 'DOWNLOADING', 'CONVERTING', 'UPLOADING'].includes(j.status))
-        .map((j) => j.id),
-    );
+    const currentActiveIds = new Set(activeJobsData.map((j) => j.id));
+    let hasNewlyFinished = false;
 
-    // 이전에는 active였으나 지금은 active가 아닌 작업들 확인
     for (const prevId of prevActiveJobIdsRef.current) {
       if (!currentActiveIds.has(prevId)) {
-        const finishedJob = jobs.find((j) => j.id === prevId);
-        if (finishedJob?.status === 'COMPLETED') {
-          addToast(
-            `"${finishedJob.musicFileTitle || '음원'}" 추출이 완료되었습니다. 하단 히스토리에서 [수정]을 눌러 곡 정보를 다듬을 수 있습니다.`,
-            'success',
-          );
-          queryClient.invalidateQueries({ queryKey: ['music-files'] });
-          queryClient.invalidateQueries({ queryKey: ['user-me'] });
-        } else if (finishedJob?.status === 'FAILED') {
-          addToast(
-            `음원 추출에 실패했습니다: ${finishedJob.errorMessage || '알 수 없는 오류'}`,
-            'error',
-          );
-        }
+        pendingFinishCheckIdsRef.current.add(prevId);
+        hasNewlyFinished = true;
       }
     }
 
     prevActiveJobIdsRef.current = currentActiveIds;
-  }, [jobs, addToast, queryClient]);
+
+    if (hasNewlyFinished) {
+      queryClient.invalidateQueries({ queryKey: ['extractions'] });
+    }
+  }, [activeJobsData, queryClient]);
+
+  // 5-b. 재조회된 히스토리에서 완료/실패 확인 후 토스트 알림 및 보관함 캐시 무효화
+  useEffect(() => {
+    if (pendingFinishCheckIdsRef.current.size === 0) return;
+
+    for (const pendingId of Array.from(pendingFinishCheckIdsRef.current)) {
+      const finishedJob = historyJobs.find((j) => j.id === pendingId);
+      if (!finishedJob) {
+        if (!isFetchingHistory) {
+          pendingFinishCheckIdsRef.current.delete(pendingId);
+        }
+        continue;
+      }
+
+      if (isActiveJobStatus(finishedJob.status)) {
+        continue;
+      }
+
+      pendingFinishCheckIdsRef.current.delete(pendingId);
+
+      if (finishedJob.status === 'COMPLETED') {
+        addToast(
+          `"${finishedJob.musicFileTitle || '음원'}" 추출이 완료되었습니다. 하단 히스토리에서 [수정]을 눌러 곡 정보를 다듬을 수 있습니다.`,
+          'success',
+        );
+        queryClient.invalidateQueries({ queryKey: ['music-files'] });
+        queryClient.invalidateQueries({ queryKey: ['user-me'] });
+      } else if (finishedJob.status === 'FAILED') {
+        addToast(
+          `음원 추출에 실패했습니다: ${finishedJob.errorMessage || '알 수 없는 오류'}`,
+          'error',
+        );
+      }
+    }
+  }, [historyJobs, isFetchingHistory, addToast, queryClient]);
 
   // Escape 키로 선택 모드 해제
   useEffect(() => {
@@ -167,14 +229,20 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
     });
   }, [jobs]);
 
-  // 4. 추출 생성 뮤테이션
+  // 6. 추출 생성 뮤테이션
   const createJobMutation = useMutation({
     mutationFn: (sourceUrl: string) => extractionApi.requestExtraction(sourceUrl),
     onSuccess: (newJob) => {
       addToast('음원 추출 작업이 등록되었습니다. 잠시 기다려주세요.', 'info');
       setFocusedJobId(newJob.id);
-      queryClient.setQueryData<ExtractionJobDto[]>(['extractions'], (old = []) => [newJob, ...old]);
-      refetch();
+      queryClient.setQueryData<ExtractionJobDto[]>(['extractions'], (old = []) => [
+        newJob,
+        ...old.filter((j) => j.id !== newJob.id),
+      ]);
+      queryClient.setQueryData<ExtractionJobDto[]>(['extractions', 'active'], (old = []) => [
+        newJob,
+        ...old.filter((j) => j.id !== newJob.id),
+      ]);
     },
     onError: (err: unknown) => {
       const message =
@@ -188,16 +256,20 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
     await createJobMutation.mutateAsync(url);
   };
 
-  // 5. 추출 중단(취소) 뮤테이션
+  // 7. 추출 중단(취소) 뮤테이션
   const cancelJobMutation = useMutation({
     mutationFn: (jobId: number) => extractionApi.cancelExtraction(jobId),
     onSuccess: (cancelledJob) => {
       addToast('음원 추출 작업이 중단(취소)되었습니다.', 'info');
       setFocusedJobId(null);
+      prevActiveJobIdsRef.current.delete(cancelledJob.id);
+      pendingFinishCheckIdsRef.current.delete(cancelledJob.id);
       queryClient.setQueryData<ExtractionJobDto[]>(['extractions'], (old = []) =>
         old.map((j) => (j.id === cancelledJob.id ? cancelledJob : j)),
       );
-      refetch();
+      queryClient.setQueryData<ExtractionJobDto[]>(['extractions', 'active'], (old = []) =>
+        old.filter((j) => j.id !== cancelledJob.id),
+      );
     },
     onError: (err: unknown) => {
       const message =
