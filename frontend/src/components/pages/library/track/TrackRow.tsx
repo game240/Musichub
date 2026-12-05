@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Play,
-  Pause,
   Trash2,
   ListPlus,
   FolderPlus,
@@ -37,6 +36,14 @@ export interface TrackRowProps {
   onDownload: (track: MusicFileDto) => void;
   onToggleSelect?: (track: MusicFileDto, event: React.MouseEvent) => void;
 }
+
+const EqualizerBars: React.FC = () => (
+  <div className="flex items-end justify-center gap-0.5 h-3.5 w-3.5" aria-hidden="true">
+    <span className="w-0.5 bg-[#8590ea] h-full animate-bounce" />
+    <span className="w-0.5 bg-[#8590ea] h-2/3 animate-bounce [animation-delay:0.2s]" />
+    <span className="w-0.5 bg-[#8590ea] h-4/5 animate-bounce [animation-delay:0.4s]" />
+  </div>
+);
 
 export const TrackRow: React.FC<TrackRowProps> = ({
   track,
@@ -195,9 +202,9 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             </div>
           ) : (
             <>
-              {/* Checkbox on desktop hover (when not in selection mode) */}
+              {/* Checkbox: always visible on mobile, shown on desktop hover */}
               <div
-                className="hidden sm:group-hover:flex items-center justify-center z-10"
+                className="flex sm:hidden sm:group-hover:flex items-center justify-center z-10"
                 onClick={(e) => {
                   e.stopPropagation();
                 }}
@@ -216,11 +223,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               {/* Desktop track number or equalizer */}
               <div className="hidden sm:flex sm:group-hover:hidden items-center justify-center">
                 {isCurrent && isPlaying ? (
-                  <div className="flex items-end justify-center gap-0.5 h-3.5 w-3.5">
-                    <span className="w-0.5 bg-[#8590ea] h-full animate-bounce" />
-                    <span className="w-0.5 bg-[#8590ea] h-2/3 animate-bounce [animation-delay:0.2s]" />
-                    <span className="w-0.5 bg-[#8590ea] h-4/5 animate-bounce [animation-delay:0.4s]" />
-                  </div>
+                  <EqualizerBars />
                 ) : (
                   <span
                     className={cn(
@@ -232,56 +235,45 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                   </span>
                 )}
               </div>
-
-              {/* Mobile Play/Pause Button */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPlay(track);
-                }}
-                aria-label={isCurrent && isPlaying ? '일시정지' : '재생'}
-                className={cn(
-                  'w-7 h-7 flex sm:hidden items-center justify-center rounded-full shadow-md cursor-pointer transition-colors',
-                  isCurrent
-                    ? 'text-white bg-[#5e6ad2] hover:bg-[#6f7cf4]'
-                    : 'text-neutral-300 bg-white/[0.08] hover:bg-white/[0.15]',
-                )}
-              >
-                {isCurrent && isPlaying ? (
-                  <Pause className="w-3.5 h-3.5 fill-current" />
-                ) : (
-                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                )}
-              </button>
             </>
           )}
         </div>
       </td>
 
       {/* Artwork + Title & Artist */}
-      <td className="py-2.5 px-2 sm:px-4">
-        <div
-          className="flex items-center gap-2.5 sm:gap-3 cursor-pointer"
-          onClick={(e) => {
-            if (isSelectionMode) {
-              // In selection mode, clicking anywhere in the track area toggles the checkbox only
-              e.stopPropagation();
-              if (onToggleSelect) {
-                onToggleSelect(track, e);
-              }
-            } else {
-              onPlay(track);
+      <td
+        className="py-2.5 px-2 sm:px-4 cursor-pointer"
+        onClick={(e) => {
+          if (isSelectionMode) {
+            // In selection mode, clicking anywhere in the track area toggles the checkbox only
+            e.stopPropagation();
+            if (onToggleSelect) {
+              onToggleSelect(track, e);
             }
-          }}
-        >
-          <TrackArtwork
-            trackId={track.id}
-            hasArtwork={track.hasArtwork}
-            artworkUrl={track.artworkUrl}
-            title={track.title}
-            size="md"
-          />
+          } else {
+            onPlay(track);
+          }
+        }}
+      >
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="relative shrink-0">
+            <TrackArtwork
+              trackId={track.id}
+              hasArtwork={track.hasArtwork}
+              artworkUrl={track.artworkUrl}
+              title={track.title}
+              size="md"
+            />
+            {isCurrent && (
+              <div className="flex sm:hidden absolute inset-0 rounded-lg bg-black/55 items-center justify-center">
+                {isPlaying ? (
+                  <EqualizerBars />
+                ) : (
+                  <Play className="w-3.5 h-3.5 text-[#8590ea] fill-current ml-0.5" />
+                )}
+              </div>
+            )}
+          </div>
           <div className="min-w-0 max-w-[190px] sm:max-w-xs md:max-w-md">
             <p
               className={cn(

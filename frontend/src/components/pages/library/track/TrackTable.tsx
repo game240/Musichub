@@ -105,8 +105,8 @@ export const TrackTable: React.FC<TrackTableProps> = ({
                   />
                 ) : (
                   <>
-                    <span className="group-hover/head:hidden">#</span>
-                    <div className="hidden group-hover/head:flex items-center justify-center">
+                    <span className="hidden sm:inline sm:group-hover/head:hidden">#</span>
+                    <div className="flex sm:hidden sm:group-hover/head:flex items-center justify-center">
                       <Checkbox
                         checked={false}
                         onChange={() => {
