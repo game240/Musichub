@@ -461,7 +461,6 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
         {/* 2. Active / Inspected Job Realtime Progress Indicator */}
         {displayedJob ? (
           <ExtractionActiveJobCard
-            key={displayedJob.id}
             job={displayedJob}
             totalActiveCount={activeJobs.length}
             onCancel={handleCancelExtraction}

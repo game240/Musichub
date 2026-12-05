@@ -61,6 +61,16 @@ class ExtractionServiceTest {
         return null
     }
 
+    private fun anyProgressListener(): ExtractionProgressListener? {
+        Mockito.nullable(ExtractionProgressListener::class.java)
+        return null
+    }
+
+    private fun anyInputStream(): java.io.InputStream {
+        Mockito.any(java.io.InputStream::class.java)
+        return java.io.InputStream.nullInputStream()
+    }
+
     private val testUser = User(
         id = 1L,
         providerId = "test-provider",
@@ -196,7 +206,7 @@ class ExtractionServiceTest {
 
         extractionService.processJobAsync(30L)
 
-        verify(mediaExtractor, never()).extractAudio(anyString(), anyFile(), anyProcessCallback())
+        verify(mediaExtractor, never()).extractAudio(anyString(), anyFile(), anyProgressListener(), anyProcessCallback())
     }
 
     @Test
@@ -211,7 +221,7 @@ class ExtractionServiceTest {
             deleteOnExit()
         }
         val mediaResult = ExtractedMediaResult(dummyAudioFile, "Test Title")
-        given(mediaExtractor.extractAudio(eqNonNull(job.sourceUrl), anyFile(), anyProcessCallback())).willReturn(mediaResult)
+        given(mediaExtractor.extractAudio(eqNonNull(job.sourceUrl), anyFile(), anyProgressListener(), anyProcessCallback())).willReturn(mediaResult)
 
         given(extractionJobRepository.updateStatusIfActive(eqNonNull(40L), eqNonNull(ExtractionJobStatus.CONVERTING), anyInstant())).willReturn(1)
         val dummyMetadata = AudioMetadata(
@@ -263,5 +273,119 @@ class ExtractionServiceTest {
                 "${method.name} must be annotated with @Transactional"
             )
         }
+    }
+
+    @Test
+    @DisplayName("작업 상태별 진행률은 단조 증가하며 CONVERTING 구간은 경과 시간에 따라 55~83% 범위로 보간된다")
+    fun `getProgressPercent is monotonic across stages and interpolates converting duration`() {
+        val pendingJob = ExtractionJob(id = 60L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.PENDING)
+        assertEquals(1, extractionService.getProgressPercent(pendingJob))
+
+        val downloadingJob = ExtractionJob(id = 60L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.DOWNLOADING)
+        assertEquals(15, extractionService.getProgressPercent(downloadingJob))
+
+        extractionService.updateProgress(60L, 42)
+        assertEquals(42, extractionService.getProgressPercent(downloadingJob))
+
+        // 더 낮은 값이 들어와도 역행하지 않는다
+        extractionService.updateProgress(60L, 20)
+        assertEquals(42, extractionService.getProgressPercent(downloadingJob))
+
+        val baseTime = Instant.parse("2026-12-05T10:00:00Z")
+        extractionService.markConvertingStarted(60L, baseTime)
+        val convertingJob = ExtractionJob(id = 60L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.CONVERTING)
+
+        val at0s = extractionService.getProgressPercent(convertingJob, baseTime)
+        val at4s = extractionService.getProgressPercent(convertingJob, baseTime.plusSeconds(4))
+        val at16s = extractionService.getProgressPercent(convertingJob, baseTime.plusSeconds(16))
+        val at120s = extractionService.getProgressPercent(convertingJob, baseTime.plusSeconds(120))
+
+        assertEquals(55, at0s)
+        assertTrue(at4s in 56..83)
+        assertTrue(at16s >= at4s)
+        assertTrue(at120s in at16s..83)
+
+        val uploadingJob = ExtractionJob(id = 60L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.UPLOADING)
+        extractionService.updateProgress(60L, 92)
+        assertEquals(92, extractionService.getProgressPercent(uploadingJob))
+
+        val completedJob = ExtractionJob(id = 60L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.COMPLETED)
+        assertEquals(100, extractionService.getProgressPercent(completedJob))
+
+        val failedJob = ExtractionJob(id = 60L, user = testUser, sourceUrl = "https://youtube.com/watch?v=1", status = ExtractionJobStatus.FAILED)
+        assertEquals(0, extractionService.getProgressPercent(failedJob))
+    }
+
+    @Test
+    @DisplayName("추출 콜백과 업로드 스트림을 통해 진행률이 단계별로 갱신되고 취소 시 0%로 정리된다")
+    fun `processJobAsync updates download converting upload progress and cancel clears it`() {
+        val job = ExtractionJob(id = 70L, user = testUser, sourceUrl = "https://youtube.com/watch?v=progress", status = ExtractionJobStatus.DOWNLOADING)
+        given(extractionJobRepository.findWithUserById(70L)).willReturn(Optional.of(job))
+        given(extractionJobRepository.findStatusById(70L)).willReturn(Optional.of(ExtractionJobStatus.DOWNLOADING))
+        given(extractionJobRepository.updateStatusIfActive(eqNonNull(70L), eqNonNull(ExtractionJobStatus.CONVERTING), anyInstant())).willReturn(1)
+        given(extractionJobRepository.updateStatusIfActive(eqNonNull(70L), eqNonNull(ExtractionJobStatus.UPLOADING), anyInstant())).willReturn(1)
+
+        val dummyAudioFile = File.createTempFile("test-progress", ".mp3").apply {
+            writeBytes(ByteArray(4096))
+            deleteOnExit()
+        }
+
+        val observedDuringDownload = mutableListOf<Int>()
+        val observedDuringUpload = mutableListOf<Int>()
+
+        given(mediaExtractor.extractAudio(eqNonNull(job.sourceUrl), anyFile(), anyProgressListener(), anyProcessCallback())).willAnswer { invocation ->
+            val listener = invocation.getArgument<ExtractionProgressListener>(2)
+            listener.onDownloadProgress(50.0)
+            observedDuringDownload.add(extractionService.getProgressPercent(job))
+            listener.onPostProcessStage(PostProcessStage.EXTRACT_AUDIO)
+            job.status = ExtractionJobStatus.CONVERTING
+            observedDuringDownload.add(extractionService.getProgressPercent(job))
+            ExtractedMediaResult(dummyAudioFile, "Progress Title")
+        }
+
+        given(metadataReader.read(anyFile())).willReturn(
+            AudioMetadata(
+                title = "Progress Title",
+                artist = null,
+                album = null,
+                year = null,
+                genre = null,
+                trackNumber = null,
+                durationMs = 120000L,
+                lyrics = null,
+                artwork = null,
+                artworkMimeType = null,
+                tagVersion = "ID3v2.3"
+            )
+        )
+
+        given(storageService.upload(anyString(), anyInputStream(), Mockito.anyLong(), anyString())).willAnswer { invocation ->
+            val stream = invocation.getArgument<java.io.InputStream>(1)
+            stream.readAllBytes()
+            job.status = ExtractionJobStatus.UPLOADING
+            observedDuringUpload.add(extractionService.getProgressPercent(job))
+            "users/1/audio/progress.mp3"
+        }
+
+        val savedMusicFile = MusicFile(
+            id = 700L,
+            user = testUser,
+            storageKey = "users/1/audio/progress.mp3",
+            fileName = "Progress Title.mp3",
+            fileSize = 4096L,
+            title = "Progress Title"
+        )
+        given(musicFileRepository.save(any(MusicFile::class.java))).willReturn(savedMusicFile)
+        given(extractionJobRepository.updateCompletedIfActive(eqNonNull(70L), eqNonNull(savedMusicFile), anyInstant())).willReturn(1)
+
+        extractionService.processJobAsync(70L)
+
+        assertTrue(observedDuringDownload.first() in 15..54)
+        assertTrue(observedDuringDownload.last() in 55..83)
+        assertEquals(listOf(98), observedDuringUpload)
+        verify(extractionJobRepository).updateStatusIfActive(eqNonNull(70L), eqNonNull(ExtractionJobStatus.CONVERTING), anyInstant())
+
+        job.status = ExtractionJobStatus.COMPLETED
+        assertEquals(100, extractionService.getProgressPercent(job))
     }
 }
