@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react';
 import { YoutubeIcon } from '../../atoms/YoutubeIcon';
 import { extractionApi } from '../../../api/extractionApi';
 import { musicApi } from '../../../api/musicApi';
@@ -13,6 +13,7 @@ import { downloadTracksBatch } from '../../../utils/downloadBatch';
 import { ExtractionInputCard } from './ExtractionInputCard';
 import { ExtractionActiveJobCard } from './ExtractionActiveJobCard';
 import { ExtractionHistoryTable } from './ExtractionHistoryTable';
+import { ExtractionHistorySkeleton } from './ExtractionHistorySkeleton';
 import { ExtractionBatchActionBar } from './ExtractionBatchActionBar';
 import { EditMetadataModal } from '../../organisms/EditMetadataModal';
 import { BatchEditMetadataModal } from '../../organisms/BatchEditMetadataModal';
@@ -78,6 +79,8 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
   // 1. 추출 작업 전체 히스토리 조회 (초기 로드 및 이벤트 발생 시 갱신)
   const {
     data: historyJobs = [],
+    isLoading: isLoadingHistory,
+    isError: isHistoryError,
     isFetching: isFetchingHistory,
     refetch: refetchHistory,
   } = useQuery({
@@ -544,21 +547,43 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
         ) : null}
 
         {/* 3. Extraction History Table */}
-        <ExtractionHistoryTable
-          jobs={jobs}
-          selectedJobIds={selectedJobIds}
-          focusedJobId={displayedJob?.id ?? null}
-          onFocusJob={(jobId) => setFocusedJobId((prev) => (prev === jobId ? null : jobId))}
-          onToggleSelectJob={toggleSelectJob}
-          onToggleSelectAll={toggleSelectAll}
-          onBatchEdit={handleOpenBatchEdit}
-          isBatchLoading={isFetchingBatchTracks}
-          onEditMetadata={handleOpenEditMetadata}
-          onDeleteJob={handleDeleteJob}
-          onDeleteSelected={handleDeleteSelectedJobs}
-          onDownloadTrack={handleDownloadTrack}
-          downloadingMusicFileId={downloadingMusicFileId}
-        />
+        {isLoadingHistory ? (
+          <ExtractionHistorySkeleton />
+        ) : isHistoryError && jobs.length === 0 ? (
+          <div className="bg-[#0f1011] border border-white/[0.08] rounded-2xl p-12 text-center flex flex-col items-center justify-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-medium text-neutral-300">추출 내역을 불러오지 못했습니다</p>
+            <p className="text-xs text-neutral-500 max-w-sm">
+              네트워크 상태를 확인한 뒤 다시 시도해 주세요.
+            </p>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[#5e6ad2] hover:bg-[#6f7cf4] transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>다시 시도</span>
+            </button>
+          </div>
+        ) : (
+          <ExtractionHistoryTable
+            jobs={jobs}
+            selectedJobIds={selectedJobIds}
+            focusedJobId={displayedJob?.id ?? null}
+            onFocusJob={(jobId) => setFocusedJobId((prev) => (prev === jobId ? null : jobId))}
+            onToggleSelectJob={toggleSelectJob}
+            onToggleSelectAll={toggleSelectAll}
+            onBatchEdit={handleOpenBatchEdit}
+            isBatchLoading={isFetchingBatchTracks}
+            onEditMetadata={handleOpenEditMetadata}
+            onDeleteJob={handleDeleteJob}
+            onDeleteSelected={handleDeleteSelectedJobs}
+            onDownloadTrack={handleDownloadTrack}
+            downloadingMusicFileId={downloadingMusicFileId}
+          />
+        )}
       </main>
 
       {/* 4. Floating Batch Action Bar */}
