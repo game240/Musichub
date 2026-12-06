@@ -33,9 +33,20 @@ const EditMetadataForm: React.FC<EditMetadataFormProps> = ({ track, onClose, onS
   const [trackNumber, setTrackNumber] = useState(
     track.trackNumber != null ? track.trackNumber.toString() : '',
   );
-  const [lyrics, setLyrics] = useState(track.lyrics || '');
+  const [lyricsOverride, setLyricsOverride] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const needsLyricsFetch = track.lyrics == null;
+  const { data: detailTrack, isLoading: isLyricsLoading } = useQuery({
+    queryKey: ['music-file', track.id],
+    queryFn: () => musicApi.getMusicFile(track.id),
+    enabled: needsLyricsFetch,
+    staleTime: 60 * 1000,
+  });
+
+  const effectiveLyrics =
+    lyricsOverride !== null ? lyricsOverride : (detailTrack?.lyrics ?? track.lyrics ?? '');
 
   const debouncedArtist = useDebounce(artist.trim(), 250);
 
@@ -56,6 +67,7 @@ const EditMetadataForm: React.FC<EditMetadataFormProps> = ({ track, onClose, onS
     try {
       const parsedYear = year.trim() ? parseInt(year.trim(), 10) : null;
       const parsedTrackNumber = trackNumber.trim() ? parseInt(trackNumber.trim(), 10) : null;
+      const hasResolvedLyrics = lyricsOverride !== null || !needsLyricsFetch || detailTrack != null;
 
       const payload: UpdateMusicMetadataDto = {
         title: title.trim(),
@@ -64,7 +76,7 @@ const EditMetadataForm: React.FC<EditMetadataFormProps> = ({ track, onClose, onS
         year: isNaN(parsedYear as number) ? null : parsedYear,
         genre: genre.trim(),
         trackNumber: isNaN(parsedTrackNumber as number) ? null : parsedTrackNumber,
-        lyrics: lyrics.trim(),
+        ...(hasResolvedLyrics ? { lyrics: effectiveLyrics.trim() } : {}),
       };
 
       const updated = await musicApi.updateMetadata(track.id, payload);
@@ -165,12 +177,14 @@ const EditMetadataForm: React.FC<EditMetadataFormProps> = ({ track, onClose, onS
       <div>
         <label className="block text-xs font-medium text-neutral-300 mb-1.5">가사</label>
         <textarea
-          value={lyrics}
-          onChange={(e) => setLyrics(e.target.value)}
-          placeholder="가사를 입력하세요"
+          value={effectiveLyrics}
+          onChange={(e) => setLyricsOverride(e.target.value)}
+          placeholder={
+            needsLyricsFetch && isLyricsLoading ? '가사 불러오는 중...' : '가사를 입력하세요'
+          }
           rows={4}
-          disabled={isSaving}
-          className="w-full bg-[#0f1011] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-[#5e6ad2] focus:ring-1 focus:ring-[#5e6ad2] transition-all duration-150 resize-y"
+          disabled={isSaving || (needsLyricsFetch && isLyricsLoading)}
+          className="w-full bg-[#0f1011] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-[#5e6ad2] focus:ring-1 focus:ring-[#5e6ad2] transition-all duration-150 resize-y disabled:opacity-60"
         />
       </div>
 

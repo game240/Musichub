@@ -1,9 +1,10 @@
 import type { MusicFileDto } from './music';
 
 export interface PlaybackStateDto {
-  currentTrack: MusicFileDto | null;
-  queue: MusicFileDto[];
-  shuffledQueue: MusicFileDto[];
+  currentTrackId: number | null;
+  queueTrackIds: number[];
+  shuffledTrackIds: number[];
+  tracks: MusicFileDto[];
   queueIndex: number;
   isShuffle: boolean;
   repeatMode: 'OFF' | 'ALL' | 'ONE';

@@ -117,7 +117,6 @@ const BatchEditMetadataForm: React.FC<BatchEditMetadataFormProps> = ({
           year: applyYear ? validYear : track.year,
           genre: applyGenre ? genre.trim() : track.genre || '',
           trackNumber: track.trackNumber,
-          lyrics: track.lyrics || '',
         };
 
         try {

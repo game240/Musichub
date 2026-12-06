@@ -26,7 +26,7 @@ class RecentlyPlayedService(
 
     private fun toDto(file: MusicFile): MusicFileDto {
         val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(file, artworkUrl)
+        return MusicFileDto.from(file, artworkUrl, includeLyrics = false)
     }
 
     @Transactional

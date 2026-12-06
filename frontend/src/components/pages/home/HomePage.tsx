@@ -20,23 +20,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary, onNavigat
   const { user } = useAuthStore();
   const { currentTrack, isPlaying, playTrack, addToQueue } = usePlayerStore();
 
-  // Query library tracks (to compute total track count and preview artwork images)
-  const { data: pageData } = useQuery({
-    queryKey: ['music-files'],
-    queryFn: () => musicApi.listMusicFiles(0, 100),
+  // Query lightweight library summary (total track count and up to 3 preview artwork URLs)
+  const { data: summary } = useQuery({
+    queryKey: ['music-files', 'summary'],
+    queryFn: musicApi.getSummary,
   });
-
-  const tracks = useMemo(() => {
-    return pageData?.content || [];
-  }, [pageData?.content]);
-
-  // Extract up to 3 artwork URLs for the vinyl stack card preview
-  const recentArtworks = useMemo(() => {
-    return tracks
-      .map((t) => t.artworkUrl)
-      .filter((url): url is string => Boolean(url))
-      .slice(0, 3);
-  }, [tracks]);
 
   // Query recently played tracks (strictly capped at 8)
   const { data: rawRecentlyPlayed = [], isLoading: isRecentLoading } = useRecentlyPlayed(8);
@@ -87,9 +75,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary, onNavigat
         <div className="col-span-1">
           <VinylCollectionCard
             className="h-full"
-            trackCount={tracks.length}
+            trackCount={summary?.totalTrackCount ?? 0}
             storageBytes={user?.storageUsedBytes || 0}
-            recentArtworks={recentArtworks}
+            recentArtworks={summary?.recentArtworkUrls ?? []}
             onNavigateLibrary={onNavigateLibrary}
           />
         </div>
