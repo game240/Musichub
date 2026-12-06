@@ -4,6 +4,7 @@ import type { PlaybackStateDto } from '../types/playback';
 import { musicApi } from '../api/musicApi';
 import { userApi } from '../api/userApi';
 import { playbackApi } from '../api/playbackApi';
+import { createPlayerAudioEngine } from './playerAudioEngine';
 
 export type RepeatMode = 'OFF' | 'ALL' | 'ONE';
 
@@ -75,6 +76,17 @@ interface PlayerState {
   invalidateTrackAudio: (track: MusicFileDto) => void;
 }
 
+interface ShuffledCycle {
+  queue: MusicFileDto[];
+  slotIds: (number | null)[];
+}
+
+interface NextTrackCandidate {
+  track: MusicFileDto;
+  targetIndex: number;
+  nextShuffleCycle: ShuffledCycle | null;
+}
+
 const INITIAL_VOLUME_KEY = 'musichub_volume';
 const loadSavedVolume = (): number => {
   if (typeof window !== 'undefined') {
@@ -100,6 +112,14 @@ function fisherYatesShuffle<T>(array: T[]): T[] {
   return result;
 }
 
+function shuffleQueueWithSlots(tracks: MusicFileDto[], slotIds: (number | null)[]): ShuffledCycle {
+  const indices = fisherYatesShuffle(tracks.map((_, idx) => idx));
+  return {
+    queue: indices.map((idx) => tracks[idx]),
+    slotIds: indices.map((idx) => slotIds[idx] ?? null),
+  };
+}
+
 // In-memory stream URL cache to minimize transition delay & network latency
 const STREAM_URL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 interface CachedStreamUrl {
@@ -119,7 +139,7 @@ const getCachedOrFetchPlayUrl = async (trackId: number): Promise<PlayUrlResult> 
   streamUrlCache.set(trackId, {
     playUrl: result.playUrl,
     durationMs: result.durationMs,
-    cachedAt: now,
+    cachedAt: Date.now(),
   });
   return result;
 };
@@ -147,72 +167,29 @@ const cacheArtworkUrl = (trackId: number, url: string | null) => {
   });
 };
 
-// Prefetch next track stream URL & artwork ahead of time to allow zero-delay handover
-// and prevent mobile OS tab freezing during lockscreen / background playback
-const prefetchTrack = (track: MusicFileDto) => {
-  const trackId = track.id;
-  const now = Date.now();
-
-  // 1. Prefetch stream URL
-  const cachedStream = streamUrlCache.get(trackId);
-  if (!cachedStream || now - cachedStream.cachedAt >= STREAM_URL_CACHE_TTL_MS) {
-    musicApi
-      .getPlayUrl(trackId)
-      .then((result) => {
-        streamUrlCache.set(trackId, {
-          playUrl: result.playUrl,
-          durationMs: result.durationMs,
-          cachedAt: Date.now(),
-        });
-      })
-      .catch(() => {
-        // Ignore prefetch failures; fallback fetch will run when actually played
-      });
-  }
-
-  // 2. Prefetch artwork URL if track has artwork and no direct URL yet
+const prefetchTrackArtwork = (track: MusicFileDto) => {
   if (!track.artworkUrl && track.hasArtwork) {
-    const cachedArt = getCachedArtworkUrl(trackId);
+    const cachedArt = getCachedArtworkUrl(track.id);
     if (cachedArt === undefined) {
       musicApi
-        .getArtworkUrl(trackId)
+        .getArtworkUrl(track.id)
         .then((url) => {
-          cacheArtworkUrl(trackId, url);
+          cacheArtworkUrl(track.id, url);
         })
         .catch(() => {});
     }
   }
 };
 
-const prefetchNextTrackFromState = (state: {
-  queue: MusicFileDto[];
-  shuffledQueue: MusicFileDto[];
-  queueIndex: number;
-  isShuffle: boolean;
-  repeatMode: RepeatMode;
-}) => {
-  const activeQueue =
-    state.isShuffle && state.shuffledQueue.length > 0 ? state.shuffledQueue : state.queue;
-  if (activeQueue.length === 0) return;
-
-  let nextIndex = state.queueIndex + 1;
-  if (nextIndex >= activeQueue.length) {
-    if (state.repeatMode === 'ALL') {
-      nextIndex = 0;
-    } else {
-      return;
-    }
-  }
-
-  const nextTrack = activeQueue[nextIndex];
-  if (nextTrack) {
-    prefetchTrack(nextTrack);
-  }
-};
-
-// Monotonically increasing counter to prevent race conditions during rapid track skipping
+// Monotonically increasing counters to prevent race conditions during rapid skipping or preload
 let playSequenceCounter = 0;
 let pendingResumeSeek: { seq: number; timeSec: number } | null = null;
+let pendingNextShuffleCycle: ShuffledCycle | null = null;
+
+let preloadRequestSeq = 0;
+let preloadInFlightTrackId: number | null = null;
+let lastPreloadAttemptAt = 0;
+const PRELOAD_RETRY_COOLDOWN_MS = 5000;
 
 const PLAYBACK_SYNC_DEBOUNCE_MS = 2500;
 const PLAYBACK_SYNC_INTERVAL_MS = 10_000;
@@ -223,54 +200,6 @@ let playbackDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPlaybackSyncAt = 0;
 let lastPauseFlushAt = 0;
 let hasPendingPlaybackSync = false;
-
-const buildPlaybackPayload = () => {
-  const state = usePlayerStore.getState();
-  const activeTimeSec = audioElement.readyState >= 1 ? audioElement.currentTime : state.currentTime;
-  return {
-    currentTrackId: state.currentTrack?.id ?? null,
-    queueTrackIds: state.queue.map((t) => t.id),
-    shuffledTrackIds: state.shuffledQueue.map((t) => t.id),
-    queueIndex: state.queueIndex,
-    isShuffle: state.isShuffle,
-    repeatMode: state.repeatMode,
-    currentPositionMs: Math.max(0, Math.round(activeTimeSec * 1000)),
-  };
-};
-
-const flushPlaybackSyncNow = (options?: { keepalive?: boolean }) => {
-  if (playbackDebounceTimer) {
-    clearTimeout(playbackDebounceTimer);
-    playbackDebounceTimer = null;
-  }
-  hasPendingPlaybackSync = false;
-  lastPlaybackSyncAt = Date.now();
-
-  if (!userApi.isLoggedIn()) {
-    return;
-  }
-
-  const payload = buildPlaybackPayload();
-  if (options?.keepalive) {
-    playbackApi.flushPlaybackStateKeepalive(payload);
-    return;
-  }
-
-  playbackApi.updatePlaybackState(payload).catch((err) => {
-    console.error('Failed to sync playback state to server:', err);
-  });
-};
-
-const schedulePlaybackSync = () => {
-  if (playbackDebounceTimer) {
-    clearTimeout(playbackDebounceTimer);
-  }
-  hasPendingPlaybackSync = true;
-  playbackDebounceTimer = setTimeout(() => {
-    playbackDebounceTimer = null;
-    flushPlaybackSyncNow();
-  }, PLAYBACK_SYNC_DEBOUNCE_MS);
-};
 
 // Media Session API helpers
 const syncMediaSessionMetadata = (
@@ -346,6 +275,199 @@ const resetMediaSessionSync = () => {
   lastMediaSessionSyncPosition = 0;
 };
 
+const initialVolume = loadSavedVolume();
+let hasRecordedPlayForCurrentTrack = false;
+
+const resolveDurationFromTrackAndAudio = (
+  durationMs: number | null | undefined,
+  audio: HTMLAudioElement,
+): number => {
+  if (durationMs && durationMs > 0) {
+    return durationMs / 1000;
+  }
+  if (!isNaN(audio.duration) && isFinite(audio.duration) && audio.duration > 0) {
+    return audio.duration;
+  }
+  return 0;
+};
+
+const recordTrackPlayedOnce = (track: MusicFileDto | null) => {
+  if (hasRecordedPlayForCurrentTrack || !track) {
+    return;
+  }
+  hasRecordedPlayForCurrentTrack = true;
+  musicApi
+    .recordPlayed(track.id)
+    .then(() => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('musichub:track-played', {
+            detail: { trackId: track.id },
+          }),
+        );
+      }
+    })
+    .catch(() => {});
+};
+
+// Forward declarations populated once store and engine are created
+let advanceToNextTrackRef: (isAutoAdvance: boolean) => void = () => {};
+let ensureNextTrackPreloadedRef: (options?: { forceRefreshIfExpired?: boolean }) => void = () => {};
+let syncMediaSessionPositionRef: (force?: boolean) => void = () => {};
+let flushPlaybackSyncNowRef: (options?: { keepalive?: boolean }) => void = () => {};
+
+const audioEngine = createPlayerAudioEngine(initialVolume, {
+  onTimeUpdate: (audio) => {
+    if (pendingResumeSeek && pendingResumeSeek.seq === playSequenceCounter) {
+      return;
+    }
+    usePlayerStore.setState({ currentTime: audio.currentTime });
+    if (!audio.paused && audio.readyState >= 3) {
+      syncMediaSessionPositionRef(false);
+
+      const dur = audio.duration;
+      const currentPos = audio.currentTime;
+
+      // 1. Defer next track standby preload until current audio has stably buffered & played
+      // for at least 3s (or 1.5s if short track), leaving initial bandwidth for current audio.
+      const startThreshold = dur > 0 && dur < 10 ? 1.5 : 3;
+      if (currentPos >= startThreshold) {
+        ensureNextTrackPreloadedRef();
+      }
+
+      // 2. When nearing the end of current track (within 20s), ensure standby media is fresh
+      if (dur > 0 && dur - currentPos <= 20) {
+        ensureNextTrackPreloadedRef({ forceRefreshIfExpired: true });
+      }
+
+      // 3. Record recently played when track has been actively listened to for >= 15s (or 50% if short)
+      if (!hasRecordedPlayForCurrentTrack) {
+        const playThreshold = dur > 0 && dur < 30 ? dur * 0.5 : 15;
+        if (currentPos >= playThreshold) {
+          recordTrackPlayedOnce(usePlayerStore.getState().currentTrack);
+        }
+      }
+
+      // 4. Periodic 10-second timeline snapshot during active playback
+      if (
+        userApi.isLoggedIn() &&
+        usePlayerStore.getState().currentTrack &&
+        Date.now() - lastPlaybackSyncAt >= PLAYBACK_SYNC_INTERVAL_MS
+      ) {
+        flushPlaybackSyncNowRef();
+      }
+    }
+  },
+
+  onDurationChange: (audio) => {
+    if (!isNaN(audio.duration) && isFinite(audio.duration)) {
+      usePlayerStore.setState({ duration: audio.duration });
+      syncMediaSessionPositionRef(true);
+    }
+  },
+
+  onLoadedMetadata: (audio) => {
+    if (pendingResumeSeek && pendingResumeSeek.seq === playSequenceCounter) {
+      const dur = audio.duration;
+      const targetTime =
+        !isNaN(dur) && isFinite(dur) && dur > 0
+          ? Math.min(pendingResumeSeek.timeSec, dur)
+          : pendingResumeSeek.timeSec;
+      pendingResumeSeek = null;
+      if (targetTime > 0) {
+        audio.currentTime = targetTime;
+        usePlayerStore.setState({ currentTime: targetTime });
+      }
+    }
+    if (!isNaN(audio.duration)) {
+      usePlayerStore.setState({ duration: audio.duration, isLoading: false });
+      resetMediaSessionSync();
+      syncMediaSessionPositionRef(true);
+    }
+  },
+
+  onWaiting: () => {
+    // Buffering stalled: freeze position state in OS with rate 0 so clock does not runaway
+    syncMediaSessionPositionRef(true);
+  },
+
+  onPlaying: () => {
+    // Audio frames actively rendering into hardware: anchor OS position state with accurate timestamp
+    audioEngine.setTransitioning(false);
+    usePlayerStore.setState({ isPlaying: true, isLoading: false });
+    lastPlaybackSyncAt = Date.now();
+    syncMediaSessionPlaybackState(true);
+    resetMediaSessionSync();
+    syncMediaSessionPositionRef(true);
+
+    // If tab is already backgrounded (e.g., auto-advanced while on mobile home screen),
+    // immediately preload the following track without waiting for throttled timeupdate events.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      ensureNextTrackPreloadedRef({ forceRefreshIfExpired: true });
+    }
+  },
+
+  onPlay: (audio) => {
+    usePlayerStore.setState({ isPlaying: true });
+    syncMediaSessionPlaybackState(true);
+    if (audio.readyState >= 3) {
+      syncMediaSessionPositionRef(true);
+    }
+  },
+
+  onPause: (audio) => {
+    // Suppress spurious 'paused' state during automatic track transitions so OS media controls
+    // do not deactivate the background audio session between tracks.
+    if (audioEngine.isTransitioning() || audio.ended) {
+      return;
+    }
+    usePlayerStore.setState({ isPlaying: false });
+    syncMediaSessionPlaybackState(false);
+    syncMediaSessionPositionRef(true);
+    if (
+      usePlayerStore.getState().currentTrack &&
+      Date.now() - lastPauseFlushAt > PAUSE_SYNC_DEDUP_MS
+    ) {
+      lastPauseFlushAt = Date.now();
+      flushPlaybackSyncNowRef();
+    }
+  },
+
+  onSeeked: () => {
+    resetMediaSessionSync();
+    syncMediaSessionPositionRef(true);
+  },
+
+  onEnded: (audio) => {
+    const state = usePlayerStore.getState();
+    recordTrackPlayedOnce(state.currentTrack);
+
+    if (state.repeatMode === 'ONE') {
+      audioEngine.setTransitioning(true);
+      audio.currentTime = 0;
+      audio
+        .play()
+        .then(() => {
+          audioEngine.setTransitioning(false);
+        })
+        .catch(() => {
+          audioEngine.setTransitioning(false);
+          usePlayerStore.setState({ isPlaying: false });
+          syncMediaSessionPlaybackState(false);
+        });
+    } else {
+      advanceToNextTrackRef(true);
+    }
+  },
+
+  onError: () => {
+    pendingResumeSeek = null;
+    audioEngine.setTransitioning(false);
+    usePlayerStore.setState({ isPlaying: false, isLoading: false });
+    syncMediaSessionPlaybackState(false);
+  },
+});
+
 const syncMediaSessionPosition = (force = false) => {
   if (
     typeof window === 'undefined' ||
@@ -355,14 +477,15 @@ const syncMediaSessionPosition = (force = false) => {
     return;
   }
 
-  const dur = audioElement.duration;
+  const activeAudio = audioEngine.getActiveAudio();
+  const dur = activeAudio.duration;
   if (!isNaN(dur) && dur > 0 && isFinite(dur)) {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const currentPos = Math.min(Math.max(0, audioElement.currentTime), dur);
+    const currentPos = Math.min(Math.max(0, activeAudio.currentTime), dur);
 
     // If audio is paused or buffering (not yet ready to render frames), rate must be 0 to freeze OS timeline
-    const isPlaybackActive = !audioElement.paused && audioElement.readyState >= 3;
-    const effectiveRate = isPlaybackActive ? audioElement.playbackRate || 1 : 0;
+    const isPlaybackActive = !activeAudio.paused && activeAudio.readyState >= 3;
+    const effectiveRate = isPlaybackActive ? activeAudio.playbackRate || 1 : 0;
 
     // If not forced, throttle updates to once every 4 seconds,
     // or when clock drift exceeds 1.2 seconds from the projected playback position
@@ -389,31 +512,182 @@ const syncMediaSessionPosition = (force = false) => {
     }
   }
 };
+syncMediaSessionPositionRef = syncMediaSessionPosition;
 
-// Native HTML5 Audio singleton
-const initialVolume = loadSavedVolume();
-const audioElement = new Audio();
-// Start with 'none' so restored sessions do not eagerly download audio until the user hits play;
-// switched to 'auto' when active playback begins to prevent background/lockscreen underruns.
-audioElement.preload = 'none';
-audioElement.volume = initialVolume;
-audioElement.muted = initialVolume === 0;
+const buildPlaybackPayload = () => {
+  const state = usePlayerStore.getState();
+  const activeAudio = audioEngine.getActiveAudio();
+  const activeTimeSec = activeAudio.readyState >= 1 ? activeAudio.currentTime : state.currentTime;
+  return {
+    currentTrackId: state.currentTrack?.id ?? null,
+    queueTrackIds: state.queue.map((t) => t.id),
+    shuffledTrackIds: state.shuffledQueue.map((t) => t.id),
+    queueIndex: state.queueIndex,
+    isShuffle: state.isShuffle,
+    repeatMode: state.repeatMode,
+    currentPositionMs: Math.max(0, Math.round(activeTimeSec * 1000)),
+  };
+};
 
-// Set audioSession playback mode on iOS Safari (16.4+) to prevent lockscreen audio cut-offs
-if (typeof window !== 'undefined' && 'audioSession' in navigator) {
-  try {
-    (navigator as unknown as { audioSession: { type: string } }).audioSession.type = 'playback';
-  } catch {
-    // Ignore unsupported browser environments
+const flushPlaybackSyncNow = (options?: { keepalive?: boolean }) => {
+  if (playbackDebounceTimer) {
+    clearTimeout(playbackDebounceTimer);
+    playbackDebounceTimer = null;
   }
-}
+  hasPendingPlaybackSync = false;
+  lastPlaybackSyncAt = Date.now();
 
-let hasPrefetchedForCurrentTrack = false;
-let hasRecordedPlayForCurrentTrack = false;
+  if (!userApi.isLoggedIn()) {
+    return;
+  }
+
+  const payload = buildPlaybackPayload();
+  if (options?.keepalive) {
+    playbackApi.flushPlaybackStateKeepalive(payload);
+    return;
+  }
+
+  playbackApi.updatePlaybackState(payload).catch((err) => {
+    console.error('Failed to sync playback state to server:', err);
+  });
+};
+flushPlaybackSyncNowRef = flushPlaybackSyncNow;
+
+const schedulePlaybackSync = () => {
+  if (playbackDebounceTimer) {
+    clearTimeout(playbackDebounceTimer);
+  }
+  hasPendingPlaybackSync = true;
+  playbackDebounceTimer = setTimeout(() => {
+    playbackDebounceTimer = null;
+    flushPlaybackSyncNow();
+  }, PLAYBACK_SYNC_DEBOUNCE_MS);
+};
+
+const resolveNextTrackCandidate = (): NextTrackCandidate | null => {
+  const state = usePlayerStore.getState();
+  const isShuffleActive = state.isShuffle && state.shuffledQueue.length > 0;
+  const activeQueue = isShuffleActive ? state.shuffledQueue : state.queue;
+  const activeSlots = isShuffleActive ? state.shuffledSlotIds : state.queueSlotIds;
+  if (activeQueue.length === 0) {
+    return null;
+  }
+
+  const nextIndex = state.queueIndex + 1;
+  if (nextIndex < activeQueue.length) {
+    const track = activeQueue[nextIndex];
+    return track ? { track, targetIndex: nextIndex, nextShuffleCycle: null } : null;
+  }
+
+  if (state.repeatMode !== 'ALL') {
+    return null;
+  }
+
+  if (isShuffleActive) {
+    if (!pendingNextShuffleCycle || pendingNextShuffleCycle.queue.length !== activeQueue.length) {
+      pendingNextShuffleCycle = shuffleQueueWithSlots(activeQueue, activeSlots);
+    }
+    const firstTrack = pendingNextShuffleCycle.queue[0];
+    return firstTrack
+      ? { track: firstTrack, targetIndex: 0, nextShuffleCycle: pendingNextShuffleCycle }
+      : null;
+  }
+
+  const firstTrack = activeQueue[0];
+  return firstTrack ? { track: firstTrack, targetIndex: 0, nextShuffleCycle: null } : null;
+};
+
+const ensureNextTrackPreloaded = (options?: { forceRefreshIfExpired?: boolean }) => {
+  const state = usePlayerStore.getState();
+  if (!state.currentTrack) {
+    return;
+  }
+
+  if (state.repeatMode === 'ONE') {
+    audioEngine.clearStandby();
+    return;
+  }
+
+  const candidate = resolveNextTrackCandidate();
+  if (!candidate) {
+    audioEngine.clearStandby();
+    return;
+  }
+
+  const nextTrack = candidate.track;
+  prefetchTrackArtwork(nextTrack);
+
+  const standby = audioEngine.getStandbyState();
+  const now = Date.now();
+  const isStandbyFresh =
+    standby.trackId === nextTrack.id &&
+    standby.status !== 'error' &&
+    now - standby.loadedAt < STREAM_URL_CACHE_TTL_MS;
+
+  if (isStandbyFresh) {
+    return;
+  }
+
+  if (preloadInFlightTrackId === nextTrack.id) {
+    return;
+  }
+
+  if (!options?.forceRefreshIfExpired && now - lastPreloadAttemptAt < PRELOAD_RETRY_COOLDOWN_MS) {
+    return;
+  }
+
+  lastPreloadAttemptAt = now;
+  preloadInFlightTrackId = nextTrack.id;
+  const reqSeq = ++preloadRequestSeq;
+
+  getCachedOrFetchPlayUrl(nextTrack.id)
+    .then((result) => {
+      if (preloadInFlightTrackId === nextTrack.id) {
+        preloadInFlightTrackId = null;
+      }
+      if (reqSeq !== preloadRequestSeq) {
+        return;
+      }
+      const latestState = usePlayerStore.getState();
+      if (!latestState.currentTrack || latestState.repeatMode === 'ONE') {
+        return;
+      }
+      const latestCandidate = resolveNextTrackCandidate();
+      if (!latestCandidate || latestCandidate.track.id !== nextTrack.id) {
+        return;
+      }
+      audioEngine.preloadStandby(nextTrack.id, result.playUrl, result.durationMs);
+    })
+    .catch(() => {
+      if (preloadInFlightTrackId === nextTrack.id) {
+        preloadInFlightTrackId = null;
+      }
+    });
+};
+ensureNextTrackPreloadedRef = ensureNextTrackPreloaded;
+
+const syncStandbyToNextTrack = () => {
+  preloadRequestSeq++;
+  preloadInFlightTrackId = null;
+  const state = usePlayerStore.getState();
+  const candidate = resolveNextTrackCandidate();
+  const standby = audioEngine.getStandbyState();
+
+  if (state.repeatMode === 'ONE' || !candidate) {
+    audioEngine.clearStandby();
+    return;
+  }
+
+  if (standby.trackId !== null && standby.trackId !== candidate.track.id) {
+    audioEngine.clearStandby();
+  }
+
+  if (state.isPlaying) {
+    ensureNextTrackPreloaded({ forceRefreshIfExpired: true });
+  }
+};
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
-  const prefetchNextTrack = () => prefetchNextTrackFromState(get());
-
   // Register standard Media Session API action handlers
   if (typeof window !== 'undefined' && 'mediaSession' in navigator) {
     const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
@@ -433,15 +707,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         'seekbackward',
         (details) => {
           const skip = details.seekOffset || 10;
-          get().seekTo(Math.max(0, audioElement.currentTime - skip));
+          get().seekTo(Math.max(0, audioEngine.getActiveAudio().currentTime - skip));
         },
       ],
       [
         'seekforward',
         (details) => {
           const skip = details.seekOffset || 10;
-          const dur = audioElement.duration;
-          const target = audioElement.currentTime + skip;
+          const activeAudio = audioEngine.getActiveAudio();
+          const dur = activeAudio.duration;
+          const target = activeAudio.currentTime + skip;
           get().seekTo(dur > 0 && !isNaN(dur) ? Math.min(dur, target) : target);
         },
       ],
@@ -457,173 +732,326 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
   }
 
-  // Setup audio event listeners
-  audioElement.addEventListener('timeupdate', () => {
-    if (pendingResumeSeek && pendingResumeSeek.seq === playSequenceCounter) {
-      return;
+  const executePlayTrack = async (
+    track: MusicFileDto,
+    playlistOrOptions?: MusicFileDto[] | PlayTrackOptions,
+    isAutoAdvance = false,
+  ) => {
+    const currentSeq = ++playSequenceCounter;
+    preloadRequestSeq++;
+    preloadInFlightTrackId = null;
+
+    if (!isAutoAdvance) {
+      // Unlock standby element synchronously inside the user-gesture call stack
+      // so background auto-advance works in iOS Safari/WebKit.
+      audioEngine.unlockStandbyAudio();
     }
-    set({ currentTime: audioElement.currentTime });
-    if (!audioElement.paused && audioElement.readyState >= 3) {
-      syncMediaSessionPosition(false);
 
-      const dur = audioElement.duration;
-      const currentPos = audioElement.currentTime;
+    const state = get();
+    let playlist: MusicFileDto[] | undefined;
+    let playlistItemIds: number[] | undefined;
+    let context: PlaybackContext | null | undefined;
+    let targetIndex: number | undefined;
+    let preserveShuffle = false;
+    let shuffleOption: boolean | undefined;
+    let initialTimeSec = 0;
 
-      // 1. Defer next track prefetch until current audio has stably buffered & played for at least 6s
-      // (or if short track, when >= 2s), leaving 100% bandwidth for initial audio buffering
-      if (!hasPrefetchedForCurrentTrack) {
-        const threshold = dur > 0 && dur < 10 ? 2 : 6;
-        if (currentPos >= threshold) {
-          hasPrefetchedForCurrentTrack = true;
-          prefetchNextTrack();
+    if (Array.isArray(playlistOrOptions)) {
+      playlist = playlistOrOptions;
+    } else if (playlistOrOptions) {
+      playlist = playlistOrOptions.playlist;
+      playlistItemIds = playlistOrOptions.playlistItemIds;
+      context = playlistOrOptions.context;
+      targetIndex = playlistOrOptions.targetIndex;
+      preserveShuffle = playlistOrOptions.preserveShuffle ?? false;
+      shuffleOption = playlistOrOptions.shuffle;
+      if (
+        typeof playlistOrOptions.initialTimeSec === 'number' &&
+        playlistOrOptions.initialTimeSec > 0
+      ) {
+        initialTimeSec = playlistOrOptions.initialTimeSec;
+      }
+    }
+
+    let updatedQueue = state.queue;
+    let updatedShuffledQueue = state.shuffledQueue;
+    let updatedQueueSlotIds = state.queueSlotIds;
+    let updatedShuffledSlotIds = state.shuffledSlotIds;
+    let updatedContext = state.playbackContext;
+    const nextIsShuffle = shuffleOption !== undefined ? shuffleOption : state.isShuffle;
+    let newIndex = targetIndex ?? -1;
+
+    const isNewPlaylist = Boolean(playlist && playlist.length > 0);
+    if (isNewPlaylist || !preserveShuffle) {
+      pendingNextShuffleCycle = null;
+    }
+
+    if (isNewPlaylist && playlist) {
+      updatedQueue = [...playlist];
+      updatedQueueSlotIds =
+        playlistItemIds && playlistItemIds.length === playlist.length
+          ? [...playlistItemIds]
+          : playlist.map(() => null);
+      updatedContext = context ?? null;
+
+      if (newIndex === -1) {
+        const idx = updatedQueue.findIndex((t) => t.id === track.id);
+        newIndex = idx !== -1 ? idx : 0;
+      } else {
+        newIndex = Math.min(Math.max(0, newIndex), updatedQueue.length - 1);
+      }
+
+      if (nextIsShuffle) {
+        const otherIndices = updatedQueue.map((_, idx) => idx).filter((idx) => idx !== newIndex);
+        const shuffledIndices = [newIndex, ...fisherYatesShuffle(otherIndices)];
+        updatedShuffledQueue = shuffledIndices.map((idx) => updatedQueue[idx]);
+        updatedShuffledSlotIds = shuffledIndices.map((idx) => updatedQueueSlotIds[idx] ?? null);
+        newIndex = 0;
+      } else {
+        updatedShuffledQueue = [];
+        updatedShuffledSlotIds = [];
+      }
+    } else {
+      // Play from existing queue (playNext, playPrev, or selecting a track inside queue)
+      if (nextIsShuffle) {
+        if (!preserveShuffle) {
+          let targetIdx = updatedQueue.findIndex((t) => t.id === track.id);
+          if (targetIdx === -1) {
+            updatedQueue = [...updatedQueue, track];
+            updatedQueueSlotIds = [...updatedQueueSlotIds, null];
+            targetIdx = updatedQueue.length - 1;
+          }
+          const otherIndices = updatedQueue.map((_, idx) => idx).filter((idx) => idx !== targetIdx);
+          const shuffledIndices = [targetIdx, ...fisherYatesShuffle(otherIndices)];
+          updatedShuffledQueue = shuffledIndices.map((idx) => updatedQueue[idx]);
+          updatedShuffledSlotIds = shuffledIndices.map((idx) => updatedQueueSlotIds[idx] ?? null);
+          newIndex = 0;
+        } else {
+          if (newIndex === -1) {
+            const foundIdx = updatedShuffledQueue.findIndex((t) => t.id === track.id);
+            newIndex = foundIdx !== -1 ? foundIdx : 0;
+          }
         }
-      }
-
-      // 2. When nearing the end of current track (within 15 seconds), guarantee next track is fresh in cache
-      if (dur > 0 && dur - currentPos <= 15) {
-        prefetchNextTrack();
-      }
-
-      // 3. Record recently played when track has been actively listened to for at least 15s (or 50% if short track)
-      if (!hasRecordedPlayForCurrentTrack) {
-        const playThreshold = dur > 0 && dur < 30 ? dur * 0.5 : 15;
-        if (currentPos >= playThreshold) {
-          hasRecordedPlayForCurrentTrack = true;
-          const { currentTrack } = get();
-          if (currentTrack) {
-            musicApi
-              .recordPlayed(currentTrack.id)
-              .then(() => {
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(
-                    new CustomEvent('musichub:track-played', {
-                      detail: { trackId: currentTrack.id },
-                    }),
-                  );
-                }
-              })
-              .catch(() => {});
+      } else {
+        if (newIndex === -1) {
+          const foundIdx = updatedQueue.findIndex((t) => t.id === track.id);
+          if (foundIdx !== -1) {
+            newIndex = foundIdx;
+          } else {
+            updatedQueue = [...updatedQueue, track];
+            updatedQueueSlotIds = [...updatedQueueSlotIds, null];
+            newIndex = updatedQueue.length - 1;
           }
         }
       }
+    }
 
-      // 4. Periodic 10-second timeline snapshot during active playback
-      if (
-        userApi.isLoggedIn() &&
-        get().currentTrack &&
-        Date.now() - lastPlaybackSyncAt >= PLAYBACK_SYNC_INTERVAL_MS
-      ) {
-        flushPlaybackSyncNow();
+    hasRecordedPlayForCurrentTrack = false;
+    pendingResumeSeek = initialTimeSec > 0 ? { seq: currentSeq, timeSec: initialTimeSec } : null;
+
+    set({
+      currentTrack: track,
+      queue: updatedQueue,
+      shuffledQueue: updatedShuffledQueue,
+      queueSlotIds: updatedQueueSlotIds,
+      shuffledSlotIds: updatedShuffledSlotIds,
+      playbackContext: updatedContext,
+      queueIndex: newIndex,
+      isShuffle: nextIsShuffle,
+      isLoading: true,
+      currentTime: initialTimeSec,
+    });
+
+    syncMediaSessionMetadata(track, () => get().currentTrack?.id);
+    schedulePlaybackSync();
+
+    const triggerImmediateBgPreload = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        ensureNextTrackPreloaded({ forceRefreshIfExpired: true });
       }
-    }
-  });
+    };
 
-  audioElement.addEventListener('durationchange', () => {
-    if (!isNaN(audioElement.duration) && isFinite(audioElement.duration)) {
-      set({ duration: audioElement.duration });
-      syncMediaSessionPosition(true);
-    }
-  });
+    // 1. Preloaded standby swap path: zero network delay, synchronous play() on ended handover
+    const standby = audioEngine.getStandbyState();
+    const now = Date.now();
+    const isStandbyValid =
+      standby.trackId === track.id &&
+      Boolean(standby.playUrl) &&
+      standby.status !== 'error' &&
+      (standby.readyState >= 4 || now - standby.loadedAt < STREAM_URL_CACHE_TTL_MS);
 
-  audioElement.addEventListener('loadedmetadata', () => {
-    if (pendingResumeSeek && pendingResumeSeek.seq === playSequenceCounter) {
-      const dur = audioElement.duration;
-      const targetTime =
-        !isNaN(dur) && isFinite(dur) && dur > 0
-          ? Math.min(pendingResumeSeek.timeSec, dur)
-          : pendingResumeSeek.timeSec;
-      pendingResumeSeek = null;
-      if (targetTime > 0) {
-        audioElement.currentTime = targetTime;
-        set({ currentTime: targetTime });
+    if (isStandbyValid && standby.playUrl) {
+      audioEngine.setTransitioning(true);
+      const { activeAudio, previousAudio } = audioEngine.swapToStandby();
+      if (!isAutoAdvance) {
+        previousAudio.pause();
       }
-    }
-    if (!isNaN(audioElement.duration)) {
-      set({ duration: audioElement.duration, isLoading: false });
+      if (initialTimeSec > 0) {
+        activeAudio.currentTime = initialTimeSec;
+      }
       resetMediaSessionSync();
-      syncMediaSessionPosition(true);
+
+      try {
+        const playPromise = activeAudio.play();
+        audioEngine.resetInactiveAudio(previousAudio);
+        await playPromise;
+
+        if (currentSeq !== playSequenceCounter) {
+          return;
+        }
+
+        audioEngine.setTransitioning(false);
+        audioEngine.markActiveUnlocked();
+        set({
+          streamUrl: standby.playUrl,
+          duration: resolveDurationFromTrackAndAudio(standby.durationMs, activeAudio),
+          isPlaying: true,
+          isLoading: false,
+        });
+        triggerImmediateBgPreload();
+        return;
+      } catch (err: unknown) {
+        if (currentSeq !== playSequenceCounter) {
+          return;
+        }
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        console.warn('Standby audio handover failed, falling back to fresh fetch:', err);
+        streamUrlCache.delete(track.id);
+      }
+    } else if (standby.trackId !== null && standby.trackId !== track.id) {
+      audioEngine.clearStandby();
     }
-  });
 
-  audioElement.addEventListener('waiting', () => {
-    // Buffering stalled: freeze position state in OS with rate 0 so clock does not runaway
-    syncMediaSessionPosition(true);
-  });
+    // 2. Fast URL-cache path (standby did not preload this track, e.g., arbitrary jump)
+    const cached = streamUrlCache.get(track.id);
+    const isCached = Boolean(cached && Date.now() - cached.cachedAt < STREAM_URL_CACHE_TTL_MS);
 
-  audioElement.addEventListener('playing', () => {
-    // Audio frames actively rendering into hardware: anchor OS position state with accurate timestamp
-    set({ isPlaying: true, isLoading: false });
-    lastPlaybackSyncAt = Date.now();
-    syncMediaSessionPlaybackState(true);
-    resetMediaSessionSync();
-    syncMediaSessionPosition(true);
-  });
+    if (isCached && cached) {
+      if (!isAutoAdvance) {
+        audioEngine.pauseActive();
+      } else {
+        audioEngine.setTransitioning(true);
+      }
 
-  audioElement.addEventListener('play', () => {
-    set({ isPlaying: true });
-    syncMediaSessionPlaybackState(true);
-    // If audio is already buffered (e.g. unpausing), anchor immediately;
-    // otherwise 'playing' event will anchor once the audio buffer arrives
-    if (audioElement.readyState >= 3) {
-      syncMediaSessionPosition(true);
-    }
-  });
+      const activeAudio = audioEngine.getActiveAudio();
+      activeAudio.preload = 'auto';
+      activeAudio.src = cached.playUrl;
+      if (initialTimeSec > 0) {
+        activeAudio.currentTime = initialTimeSec;
+      }
+      resetMediaSessionSync();
 
-  audioElement.addEventListener('pause', () => {
-    set({ isPlaying: false });
-    syncMediaSessionPlaybackState(false);
-    syncMediaSessionPosition(true);
-    if (
-      !audioElement.ended &&
-      get().currentTrack &&
-      Date.now() - lastPauseFlushAt > PAUSE_SYNC_DEDUP_MS
-    ) {
-      lastPauseFlushAt = Date.now();
-      flushPlaybackSyncNow();
-    }
-  });
+      try {
+        await activeAudio.play();
 
-  audioElement.addEventListener('seeked', () => {
-    resetMediaSessionSync();
-    syncMediaSessionPosition(true);
-  });
+        if (currentSeq !== playSequenceCounter) {
+          return;
+        }
 
-  audioElement.addEventListener('ended', () => {
-    if (!hasRecordedPlayForCurrentTrack) {
-      hasRecordedPlayForCurrentTrack = true;
-      const { currentTrack } = get();
-      if (currentTrack) {
-        musicApi
-          .recordPlayed(currentTrack.id)
-          .then(() => {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('musichub:track-played', {
-                  detail: { trackId: currentTrack.id },
-                }),
-              );
-            }
-          })
-          .catch(() => {});
+        audioEngine.setTransitioning(false);
+        audioEngine.markActiveUnlocked();
+        set({
+          streamUrl: cached.playUrl,
+          duration: resolveDurationFromTrackAndAudio(cached.durationMs, activeAudio),
+          isPlaying: true,
+          isLoading: false,
+        });
+        triggerImmediateBgPreload();
+        return;
+      } catch (err: unknown) {
+        if (currentSeq !== playSequenceCounter) {
+          return;
+        }
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        console.warn('Cached audio playback failed, falling back to fresh fetch:', err);
+        streamUrlCache.delete(track.id);
       }
     }
-    const { repeatMode, playNext } = get();
-    if (repeatMode === 'ONE') {
-      audioElement.currentTime = 0;
-      audioElement.play().catch(() => {
-        set({ isPlaying: false });
-        syncMediaSessionPlaybackState(false);
-      });
-    } else {
-      playNext();
-    }
-  });
 
-  audioElement.addEventListener('error', () => {
-    pendingResumeSeek = null;
-    set({ isPlaying: false, isLoading: false });
-    syncMediaSessionPlaybackState(false);
-  });
+    // 3. Slow path: URL is not cached or fast-path playback failed.
+    // Pause immediately on manual skips to stop lingering audio; on auto-advance,
+    // keep transitioning flag active without calling pause() so OS audio session stays alive.
+    if (!isAutoAdvance) {
+      audioEngine.stopActive();
+    } else {
+      audioEngine.setTransitioning(true);
+    }
+    resetMediaSessionSync();
+
+    try {
+      const { playUrl, durationMs } = await getCachedOrFetchPlayUrl(track.id);
+
+      if (currentSeq !== playSequenceCounter) {
+        return;
+      }
+
+      const activeAudio = audioEngine.getActiveAudio();
+      activeAudio.preload = 'auto';
+      activeAudio.src = playUrl;
+      if (initialTimeSec > 0) {
+        activeAudio.currentTime = initialTimeSec;
+      }
+      await activeAudio.play();
+
+      if (currentSeq !== playSequenceCounter) {
+        return;
+      }
+
+      audioEngine.setTransitioning(false);
+      audioEngine.markActiveUnlocked();
+      set({
+        streamUrl: playUrl,
+        duration: resolveDurationFromTrackAndAudio(durationMs, activeAudio),
+        isPlaying: true,
+        isLoading: false,
+      });
+      triggerImmediateBgPreload();
+    } catch (err: unknown) {
+      if (currentSeq !== playSequenceCounter) {
+        return;
+      }
+
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+
+      console.error('Audio playback error:', err);
+      audioEngine.setTransitioning(false);
+      set({ isPlaying: false, isLoading: false });
+      syncMediaSessionPlaybackState(false);
+    }
+  };
+
+  const advanceToNextTrack = (isAutoAdvance: boolean) => {
+    const candidate = resolveNextTrackCandidate();
+    if (!candidate) {
+      audioEngine.setTransitioning(false);
+      set({ isPlaying: false });
+      syncMediaSessionPlaybackState(false);
+      schedulePlaybackSync();
+      return;
+    }
+
+    if (candidate.nextShuffleCycle) {
+      set({
+        shuffledQueue: candidate.nextShuffleCycle.queue,
+        shuffledSlotIds: candidate.nextShuffleCycle.slotIds,
+        queueIndex: 0,
+      });
+      pendingNextShuffleCycle = null;
+    }
+
+    void executePlayTrack(
+      candidate.track,
+      { targetIndex: candidate.targetIndex, preserveShuffle: true },
+      isAutoAdvance,
+    );
+  };
+  advanceToNextTrackRef = advanceToNextTrack;
 
   return {
     currentTrack: null,
@@ -643,219 +1071,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     repeatMode: 'OFF',
     isShuffle: false,
 
-    playTrack: async (
-      track: MusicFileDto,
-      playlistOrOptions?: MusicFileDto[] | PlayTrackOptions,
-    ) => {
-      const currentSeq = ++playSequenceCounter;
-
-      const state = get();
-      let playlist: MusicFileDto[] | undefined;
-      let playlistItemIds: number[] | undefined;
-      let context: PlaybackContext | null | undefined;
-      let targetIndex: number | undefined;
-      let preserveShuffle = false;
-      let shuffleOption: boolean | undefined;
-      let initialTimeSec = 0;
-
-      if (Array.isArray(playlistOrOptions)) {
-        playlist = playlistOrOptions;
-      } else if (playlistOrOptions) {
-        playlist = playlistOrOptions.playlist;
-        playlistItemIds = playlistOrOptions.playlistItemIds;
-        context = playlistOrOptions.context;
-        targetIndex = playlistOrOptions.targetIndex;
-        preserveShuffle = playlistOrOptions.preserveShuffle ?? false;
-        shuffleOption = playlistOrOptions.shuffle;
-        if (
-          typeof playlistOrOptions.initialTimeSec === 'number' &&
-          playlistOrOptions.initialTimeSec > 0
-        ) {
-          initialTimeSec = playlistOrOptions.initialTimeSec;
-        }
-      }
-
-      let updatedQueue = state.queue;
-      let updatedShuffledQueue = state.shuffledQueue;
-      let updatedQueueSlotIds = state.queueSlotIds;
-      let updatedShuffledSlotIds = state.shuffledSlotIds;
-      let updatedContext = state.playbackContext;
-      const nextIsShuffle = shuffleOption !== undefined ? shuffleOption : state.isShuffle;
-      let newIndex = targetIndex ?? -1;
-
-      const isNewPlaylist = Boolean(playlist && playlist.length > 0);
-
-      if (isNewPlaylist && playlist) {
-        updatedQueue = [...playlist];
-        updatedQueueSlotIds =
-          playlistItemIds && playlistItemIds.length === playlist.length
-            ? [...playlistItemIds]
-            : playlist.map(() => null);
-        updatedContext = context ?? null;
-
-        if (newIndex === -1) {
-          const idx = updatedQueue.findIndex((t) => t.id === track.id);
-          newIndex = idx !== -1 ? idx : 0;
-        } else {
-          newIndex = Math.min(Math.max(0, newIndex), updatedQueue.length - 1);
-        }
-
-        if (nextIsShuffle) {
-          const otherIndices = updatedQueue.map((_, idx) => idx).filter((idx) => idx !== newIndex);
-          const shuffledIndices = [newIndex, ...fisherYatesShuffle(otherIndices)];
-          updatedShuffledQueue = shuffledIndices.map((idx) => updatedQueue[idx]);
-          updatedShuffledSlotIds = shuffledIndices.map((idx) => updatedQueueSlotIds[idx] ?? null);
-          newIndex = 0;
-        } else {
-          updatedShuffledQueue = [];
-          updatedShuffledSlotIds = [];
-        }
-      } else {
-        // 기존 대기열에서 재생 (playNext, playPrev, 또는 대기열 내 트랙 선택)
-        if (nextIsShuffle) {
-          if (!preserveShuffle) {
-            // 셔플 모드에서 큐에 없는 외부 곡을 재생하거나 새 컨텍스트일 때만 재셔플
-            let targetIdx = updatedQueue.findIndex((t) => t.id === track.id);
-            if (targetIdx === -1) {
-              updatedQueue = [...updatedQueue, track];
-              updatedQueueSlotIds = [...updatedQueueSlotIds, null];
-              targetIdx = updatedQueue.length - 1;
-            }
-            const otherIndices = updatedQueue
-              .map((_, idx) => idx)
-              .filter((idx) => idx !== targetIdx);
-            const shuffledIndices = [targetIdx, ...fisherYatesShuffle(otherIndices)];
-            updatedShuffledQueue = shuffledIndices.map((idx) => updatedQueue[idx]);
-            updatedShuffledSlotIds = shuffledIndices.map((idx) => updatedQueueSlotIds[idx] ?? null);
-            newIndex = 0;
-          } else {
-            // preserveShuffle === true (playNext / playPrev 등 기존 셔플 순서 유지)
-            if (newIndex === -1) {
-              const foundIdx = updatedShuffledQueue.findIndex((t) => t.id === track.id);
-              newIndex = foundIdx !== -1 ? foundIdx : 0;
-            }
-          }
-        } else {
-          // 순차 모드
-          if (newIndex === -1) {
-            const foundIdx = updatedQueue.findIndex((t) => t.id === track.id);
-            if (foundIdx !== -1) {
-              newIndex = foundIdx;
-            } else {
-              updatedQueue = [...updatedQueue, track];
-              updatedQueueSlotIds = [...updatedQueueSlotIds, null];
-              newIndex = updatedQueue.length - 1;
-            }
-          }
-        }
-      }
-
-      hasPrefetchedForCurrentTrack = false;
-      hasRecordedPlayForCurrentTrack = false;
-      audioElement.preload = 'auto';
-      pendingResumeSeek = initialTimeSec > 0 ? { seq: currentSeq, timeSec: initialTimeSec } : null;
-
-      set({
-        currentTrack: track,
-        queue: updatedQueue,
-        shuffledQueue: updatedShuffledQueue,
-        queueSlotIds: updatedQueueSlotIds,
-        shuffledSlotIds: updatedShuffledSlotIds,
-        playbackContext: updatedContext,
-        queueIndex: newIndex,
-        isShuffle: nextIsShuffle,
-        isLoading: true,
-        currentTime: initialTimeSec,
-      });
-
-      syncMediaSessionMetadata(track, () => get().currentTrack?.id);
-      schedulePlaybackSync();
-
-      // 1. Fast path: check if stream URL is already cached (e.g. via prefetch)
-      const now = Date.now();
-      const cached = streamUrlCache.get(track.id);
-      const isCached = Boolean(cached && now - cached.cachedAt < STREAM_URL_CACHE_TTL_MS);
-
-      if (isCached && cached) {
-        // Immediately assign src and play synchronously without pausing first,
-        // avoiding audio session tear-down and background tab suspension on mobile OS.
-        audioElement.src = cached.playUrl;
-        if (initialTimeSec > 0) {
-          audioElement.currentTime = initialTimeSec;
-        }
-        resetMediaSessionSync();
-
-        try {
-          await audioElement.play();
-
-          if (currentSeq !== playSequenceCounter) {
-            return;
-          }
-
-          set({
-            streamUrl: cached.playUrl,
-            duration: cached.durationMs ? cached.durationMs / 1000 : 0,
-            isPlaying: true,
-            isLoading: false,
-          });
-
-          return;
-        } catch (err: unknown) {
-          if (currentSeq !== playSequenceCounter) {
-            return;
-          }
-          if (err instanceof DOMException && err.name === 'AbortError') {
-            return;
-          }
-          console.warn('Cached audio playback failed, falling back to fresh fetch:', err);
-          streamUrlCache.delete(track.id);
-        }
-      }
-
-      // 2. Slow path: URL is not cached or cached play failed.
-      // Pause existing audio while fetching to prevent lingering sound during network wait.
-      audioElement.pause();
-      audioElement.currentTime = 0;
-      resetMediaSessionSync();
-
-      try {
-        const { playUrl, durationMs } = await getCachedOrFetchPlayUrl(track.id);
-
-        // 사용자가 그 사이에 다른 곡을 요청했으면 이 응답은 무시
-        if (currentSeq !== playSequenceCounter) {
-          return;
-        }
-
-        audioElement.src = playUrl;
-        if (initialTimeSec > 0) {
-          audioElement.currentTime = initialTimeSec;
-        }
-        await audioElement.play();
-
-        if (currentSeq !== playSequenceCounter) {
-          return;
-        }
-
-        set({
-          streamUrl: playUrl,
-          duration: durationMs ? durationMs / 1000 : 0,
-          isPlaying: true,
-          isLoading: false,
-        });
-      } catch (err: unknown) {
-        if (currentSeq !== playSequenceCounter) {
-          return;
-        }
-
-        // AbortError: 다음 곡 선택으로 인해 이전 play()가 중단된 정상 동작이므로 멈춤 상태로 전환하지 않음
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return;
-        }
-
-        console.error('Audio playback error:', err);
-        set({ isPlaying: false, isLoading: false });
-      }
-    },
+    playTrack: (track, playlistOrOptions) => executePlayTrack(track, playlistOrOptions, false),
 
     togglePlay: () => {
       const { isPlaying, currentTrack, streamUrl, queueIndex, currentTime } = get();
@@ -865,48 +1081,80 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       if (isPlaying) {
         get().pause();
-      } else if (!streamUrl || !audioElement.src) {
-        void get().playTrack(currentTrack, {
-          targetIndex: Math.max(0, queueIndex),
-          preserveShuffle: true,
-          initialTimeSec: currentTime > 0 ? currentTime : undefined,
-        });
+        return;
+      }
+
+      audioEngine.unlockStandbyAudio();
+      const activeAudio = audioEngine.getActiveAudio();
+
+      if (!streamUrl || !activeAudio.src) {
+        void executePlayTrack(
+          currentTrack,
+          {
+            targetIndex: Math.max(0, queueIndex),
+            preserveShuffle: true,
+            initialTimeSec: currentTime > 0 ? currentTime : undefined,
+          },
+          false,
+        );
       } else {
-        audioElement.play().catch(() => {
-          set({ isPlaying: false });
-        });
+        activeAudio
+          .play()
+          .then(() => {
+            audioEngine.markActiveUnlocked();
+          })
+          .catch(() => {
+            set({ isPlaying: false });
+          });
       }
     },
 
     pause: () => {
-      audioElement.pause();
+      audioEngine.setTransitioning(false);
+      audioEngine.pauseActive();
       lastPauseFlushAt = Date.now();
       flushPlaybackSyncNow();
     },
 
     resume: () => {
       const { currentTrack, streamUrl, queueIndex, currentTime } = get();
-      if (currentTrack) {
-        if (!streamUrl || !audioElement.src) {
-          void get().playTrack(currentTrack, {
+      if (!currentTrack) {
+        return;
+      }
+
+      audioEngine.unlockStandbyAudio();
+      const activeAudio = audioEngine.getActiveAudio();
+
+      if (!streamUrl || !activeAudio.src) {
+        void executePlayTrack(
+          currentTrack,
+          {
             targetIndex: Math.max(0, queueIndex),
             preserveShuffle: true,
             initialTimeSec: currentTime > 0 ? currentTime : undefined,
-          });
-          return;
-        }
-        audioElement.play().catch(() => {
+          },
+          false,
+        );
+        return;
+      }
+
+      activeAudio
+        .play()
+        .then(() => {
+          audioEngine.markActiveUnlocked();
+        })
+        .catch(() => {
           set({ isPlaying: false });
         });
-      }
     },
 
     seekTo: (timeInSeconds: number) => {
       if (isNaN(timeInSeconds)) {
         return;
       }
-      if (get().streamUrl && audioElement.src) {
-        audioElement.currentTime = timeInSeconds;
+      const activeAudio = audioEngine.getActiveAudio();
+      if (get().streamUrl && activeAudio.src) {
+        activeAudio.currentTime = timeInSeconds;
       }
       set({ currentTime: timeInSeconds });
       syncMediaSessionPosition(true);
@@ -915,15 +1163,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     setVolume: (volume: number) => {
       const safeVol = Math.max(0, Math.min(1, volume));
-      audioElement.volume = safeVol;
-      audioElement.muted = safeVol === 0;
+      audioEngine.setVolume(safeVol);
+      audioEngine.setMuted(safeVol === 0);
       set({ volume: safeVol, isMuted: safeVol === 0 });
 
       if (typeof window !== 'undefined') {
         localStorage.setItem(INITIAL_VOLUME_KEY, safeVol.toString());
       }
 
-      // 5초(5000ms) 디바운스로 서버에 동기화
+      // 5-second debounce to sync volume to server
       if (volumeDebounceTimer) {
         clearTimeout(volumeDebounceTimer);
       }
@@ -939,8 +1187,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     initVolumeFromUser: (volumePercent: number) => {
       const safeVol = Math.max(0, Math.min(100, volumePercent)) / 100;
-      audioElement.volume = safeVol;
-      audioElement.muted = safeVol === 0;
+      audioEngine.setVolume(safeVol);
+      audioEngine.setMuted(safeVol === 0);
       set({ volume: safeVol, isMuted: safeVol === 0 });
 
       if (typeof window !== 'undefined') {
@@ -953,6 +1201,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
+      pendingNextShuffleCycle = null;
+      audioEngine.stopAndResetAll();
       lastPlaybackSyncAt = Date.now();
       const posSeconds = state.currentPositionMs / 1000;
       const durationSec = state.currentTrack?.durationMs ? state.currentTrack.durationMs / 1000 : 0;
@@ -984,10 +1234,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     toggleMute: () => {
       const { isMuted, volume } = get();
       const nextMuted = !isMuted;
-      audioElement.muted = nextMuted;
+      audioEngine.setMuted(nextMuted);
       set({ isMuted: nextMuted });
       if (!nextMuted && volume === 0) {
-        audioElement.volume = 0.5;
+        audioEngine.setVolume(0.5);
         set({ volume: 0.5 });
       }
     },
@@ -995,14 +1245,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     toggleRepeat: () => {
       const current = get().repeatMode;
       const next: RepeatMode = current === 'OFF' ? 'ALL' : current === 'ALL' ? 'ONE' : 'OFF';
+      pendingNextShuffleCycle = null;
       set({ repeatMode: next });
       schedulePlaybackSync();
-      prefetchNextTrack();
+      syncStandbyToNextTrack();
     },
 
     toggleShuffle: () => {
       const { isShuffle, queue, queueSlotIds, shuffledSlotIds, queueIndex, currentTrack } = get();
       const nextShuffle = !isShuffle;
+      pendingNextShuffleCycle = null;
 
       if (nextShuffle) {
         if (queue.length > 0 && currentTrack) {
@@ -1063,44 +1315,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         });
       }
       schedulePlaybackSync();
-      prefetchNextTrack();
+      syncStandbyToNextTrack();
     },
 
     playNext: () => {
-      const { queue, shuffledQueue, queueIndex, isShuffle, repeatMode, playTrack } = get();
-      const activeQueue = isShuffle && shuffledQueue.length > 0 ? shuffledQueue : queue;
-      if (activeQueue.length === 0) {
-        return;
-      }
-
-      let nextIndex = queueIndex + 1;
-      if (nextIndex >= activeQueue.length) {
-        if (repeatMode === 'ALL') {
-          if (isShuffle) {
-            const reShuffled = fisherYatesShuffle(activeQueue);
-            set({ shuffledQueue: reShuffled, queueIndex: 0 });
-            const nextTrack = reShuffled[0];
-            if (nextTrack) {
-              playTrack(nextTrack, { targetIndex: 0, preserveShuffle: true });
-            }
-            return;
-          }
-          nextIndex = 0;
-        } else {
-          set({ isPlaying: false });
-          schedulePlaybackSync();
-          return;
-        }
-      }
-
-      const nextTrack = activeQueue[nextIndex];
-      if (nextTrack) {
-        playTrack(nextTrack, { targetIndex: nextIndex, preserveShuffle: true });
-      }
+      advanceToNextTrack(false);
     },
 
     playPrev: () => {
-      const { queue, shuffledQueue, queueIndex, isShuffle, playTrack, currentTime } = get();
+      const { queue, shuffledQueue, queueIndex, isShuffle, currentTime } = get();
       const activeQueue = isShuffle && shuffledQueue.length > 0 ? shuffledQueue : queue;
       if (activeQueue.length === 0) {
         return;
@@ -1108,7 +1331,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       // If playing for more than 3 seconds, restart current track
       if (currentTime > 3) {
-        audioElement.currentTime = 0;
+        audioEngine.getActiveAudio().currentTime = 0;
         return;
       }
 
@@ -1119,11 +1342,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const prevTrack = activeQueue[prevIndex];
       if (prevTrack) {
-        playTrack(prevTrack, { targetIndex: prevIndex, preserveShuffle: true });
+        void executePlayTrack(prevTrack, { targetIndex: prevIndex, preserveShuffle: true }, false);
       }
     },
 
     addToQueue: (track: MusicFileDto): AddToQueueResult => {
+      pendingNextShuffleCycle = null;
       set((prev) => {
         const nextQueue = [...prev.queue, track];
         const nextQueueSlotIds = [...prev.queueSlotIds, null];
@@ -1139,12 +1363,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         };
       });
       schedulePlaybackSync();
-      prefetchNextTrack();
+      syncStandbyToNextTrack();
       return { added: true };
     },
 
     addTracksToQueue: (newTracks: MusicFileDto[]): AddTracksToQueueResult => {
-      if (newTracks.length === 0) return { addedCount: 0, duplicateCount: 0 };
+      if (newTracks.length === 0) {
+        return { addedCount: 0, duplicateCount: 0 };
+      }
+      pendingNextShuffleCycle = null;
       set((prev) => {
         const nullSlots = newTracks.map(() => null);
         const nextQueue = [...prev.queue, ...newTracks];
@@ -1163,16 +1390,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         };
       });
       schedulePlaybackSync();
-      prefetchNextTrack();
+      syncStandbyToNextTrack();
       return { addedCount: newTracks.length, duplicateCount: 0 };
     },
 
     removeFromQueue: (index: number) => {
+      pendingNextShuffleCycle = null;
       set((prev) => {
         const isShuffleActive = prev.isShuffle && prev.shuffledQueue.length > 0;
         const activeQueue = isShuffleActive ? prev.shuffledQueue : prev.queue;
         const trackToRemove = activeQueue[index];
-        if (!trackToRemove) return prev;
+        if (!trackToRemove) {
+          return prev;
+        }
 
         const isCurrentPlaying = index === prev.queueIndex;
 
@@ -1213,8 +1443,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
         if (isCurrentPlaying) {
           playSequenceCounter++;
-          audioElement.pause();
-          audioElement.currentTime = 0;
+          audioEngine.setTransitioning(false);
+          audioEngine.stopActive();
+          audioEngine.clearStandby();
           syncMediaSessionMetadata(null);
           return {
             currentTrack: null,
@@ -1240,11 +1471,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         };
       });
       schedulePlaybackSync();
-      prefetchNextTrack();
+      syncStandbyToNextTrack();
     },
 
     clearQueue: () => {
       playSequenceCounter++;
+      preloadRequestSeq++;
+      preloadInFlightTrackId = null;
+      pendingNextShuffleCycle = null;
+      audioEngine.setTransitioning(false);
+      audioEngine.stopAndResetAll();
       set({
         currentTrack: null,
         streamUrl: null,
@@ -1259,13 +1495,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         currentTime: 0,
         duration: 0,
       });
-      audioElement.pause();
-      audioElement.currentTime = 0;
       syncMediaSessionMetadata(null);
       schedulePlaybackSync();
     },
 
     reorderQueue: (fromIndex: number, toIndex: number) => {
+      pendingNextShuffleCycle = null;
       set((prev) => {
         const isShuffleActive = prev.isShuffle && prev.shuffledQueue.length > 0;
         const activeList = isShuffleActive ? [...prev.shuffledQueue] : [...prev.queue];
@@ -1311,7 +1546,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       });
       schedulePlaybackSync();
-      prefetchNextTrack();
+      syncStandbyToNextTrack();
     },
 
     updateTrackInfo: (track: MusicFileDto) => {
@@ -1320,6 +1555,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const updatedShuffled = shuffledQueue.map((t) =>
         t.id === track.id ? { ...t, ...track } : t,
       );
+      if (pendingNextShuffleCycle) {
+        pendingNextShuffleCycle = {
+          ...pendingNextShuffleCycle,
+          queue: pendingNextShuffleCycle.queue.map((t) =>
+            t.id === track.id ? { ...t, ...track } : t,
+          ),
+        };
+      }
       const updatedCurrent =
         currentTrack?.id === track.id ? { ...currentTrack, ...track } : currentTrack;
       if (currentTrack?.id === track.id) {
@@ -1339,14 +1582,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const updatedShuffled = shuffledQueue.map((t) =>
         t.id === track.id ? { ...t, ...track } : t,
       );
+      if (pendingNextShuffleCycle) {
+        pendingNextShuffleCycle = {
+          ...pendingNextShuffleCycle,
+          queue: pendingNextShuffleCycle.queue.map((t) =>
+            t.id === track.id ? { ...t, ...track } : t,
+          ),
+        };
+      }
       const isCurrentTarget = currentTrack?.id === track.id;
       const updatedCurrent = isCurrentTarget ? { ...currentTrack, ...track } : currentTrack;
 
+      if (audioEngine.getStandbyState().trackId === track.id) {
+        audioEngine.clearStandby();
+      }
+
       if (isCurrentTarget) {
         playSequenceCounter++;
-        audioElement.pause();
-        audioElement.removeAttribute('src');
-        audioElement.load();
+        audioEngine.setTransitioning(false);
+        audioEngine.stopAndResetActive();
         syncMediaSessionMetadata(updatedCurrent, () => get().currentTrack?.id);
         syncMediaSessionPlaybackState(false);
         set({
@@ -1364,6 +1618,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           queue: updatedQueue,
           shuffledQueue: updatedShuffled,
         });
+        syncStandbyToNextTrack();
       }
     },
   };
@@ -1382,6 +1637,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      const state = usePlayerStore.getState();
+      if (state.isPlaying && state.currentTrack) {
+        ensureNextTrackPreloaded({ forceRefreshIfExpired: true });
+      }
       flushOnBackgroundOrExit();
     }
   });
