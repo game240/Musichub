@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { UploadCloud, Music, RefreshCw } from 'lucide-react';
+import { UploadCloud, RefreshCw } from 'lucide-react';
 import { YoutubeIcon } from '../../atoms/YoutubeIcon';
 import { musicApi } from '../../../api/musicApi';
 import type { MusicFileDto } from '../../../types/music';
@@ -9,7 +9,6 @@ import { useAuthStore } from '../../../stores/authStore';
 import { SearchInput } from '../../molecules/SearchInput';
 import { Button } from '../../atoms/Button';
 import { Tooltip } from '../../atoms/Tooltip';
-import { Skeleton } from '../../atoms/Skeleton';
 import { TrackTable } from './track/TrackTable';
 import { TrackTableSkeleton } from './track/TrackTableSkeleton';
 import { UploadModal } from './upload/UploadModal';
@@ -186,6 +185,25 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
     playTrack(track, filteredTracks);
   };
 
+  const handlePlayAll = () => {
+    if (filteredTracks.length === 0) return;
+    playTrack(filteredTracks[0], {
+      playlist: filteredTracks,
+      targetIndex: 0,
+      shuffle: false,
+    });
+  };
+
+  const handleShufflePlay = () => {
+    if (filteredTracks.length === 0) return;
+    const randomIndex = Math.floor(Math.random() * filteredTracks.length);
+    playTrack(filteredTracks[randomIndex], {
+      playlist: filteredTracks,
+      targetIndex: randomIndex,
+      shuffle: true,
+    });
+  };
+
   const handleUploadSuccess = () => {
     queryClient.invalidateQueries({ queryKey: ['music-files'] });
     queryClient.invalidateQueries({ queryKey: ['recently-played'] });
@@ -311,39 +329,28 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           </Tooltip>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-2.5 justify-between sm:justify-end shrink-0 flex-wrap">
-          <span className="text-xs text-neutral-400 border border-white/10 bg-white/[0.03] px-2.5 py-1.5 rounded-md flex items-center gap-1.5">
-            <Music className="w-3.5 h-3.5 text-[#5e6ad2]" />
-            {isLoading ? (
-              <Skeleton className="w-12 h-3.5 rounded bg-white/[0.08]" />
-            ) : (
-              <span>총 {filteredTracks.length}곡</span>
-            )}
-          </span>
-
-          <div className="flex items-center gap-2">
-            {/* YouTube Extraction Button for ADMIN / DOWNLOADER */}
-            {(user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') && onNavigateExtraction ? (
-              <Button
-                variant="secondary"
-                onClick={onNavigateExtraction}
-                className="flex items-center gap-1.5 border-white/[0.1] hover:border-red-500/30 hover:bg-red-500/10 text-neutral-200 hover:text-white"
-              >
-                <YoutubeIcon className="w-4 h-4 text-red-500" />
-                <span>YouTube 추출</span>
-              </Button>
-            ) : null}
-
-            {/* Action Button: Upload */}
+        <div className="flex items-center gap-2 justify-end shrink-0 flex-wrap">
+          {/* YouTube Extraction Button for ADMIN / DOWNLOADER */}
+          {(user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') && onNavigateExtraction ? (
             <Button
-              variant="primary"
-              onClick={() => setIsUploadModalOpen(true)}
-              className="flex items-center justify-center gap-2 shadow-lg shadow-[#5e6ad2]/20"
+              variant="secondary"
+              onClick={onNavigateExtraction}
+              className="flex items-center gap-1.5 border-white/[0.1] hover:border-red-500/30 hover:bg-red-500/10 text-neutral-200 hover:text-white"
             >
-              <UploadCloud className="w-4 h-4" />
-              <span>음원 업로드</span>
+              <YoutubeIcon className="w-4 h-4 text-red-500" />
+              <span>YouTube 추출</span>
             </Button>
-          </div>
+          ) : null}
+
+          {/* Action Button: Upload */}
+          <Button
+            variant="primary"
+            onClick={() => setIsUploadModalOpen(true)}
+            className="flex items-center justify-center gap-2 shadow-lg shadow-[#5e6ad2]/20"
+          >
+            <UploadCloud className="w-4 h-4" />
+            <span>음원 업로드</span>
+          </Button>
         </div>
       </div>
 
@@ -359,6 +366,8 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           selectedTrackIds={selectedTrackIds}
           isSelectionMode={isSelectionMode}
           onPlay={handlePlay}
+          onPlayAll={handlePlayAll}
+          onShufflePlay={handleShufflePlay}
           onAddToQueue={handleAddToQueue}
           onAddToPlaylist={(track) => setTracksForPlaylistModal([track])}
           onEdit={setEditingTrack}

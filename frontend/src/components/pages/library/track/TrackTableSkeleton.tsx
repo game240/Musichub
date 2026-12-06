@@ -4,6 +4,7 @@ import { cn } from '../../../../utils/cn';
 
 export interface TrackTableSkeletonProps {
   rowCount?: number;
+  showHeader?: boolean;
 }
 
 const TITLE_WIDTHS = [
@@ -98,34 +99,46 @@ export const TrackRowSkeleton: React.FC<{ index: number }> = ({ index }) => {
   );
 };
 
-export const TrackTableSkeleton: React.FC<TrackTableSkeletonProps> = ({ rowCount = 8 }) => {
+export const TrackTableSkeleton: React.FC<TrackTableSkeletonProps> = ({
+  rowCount = 8,
+  showHeader = true,
+}) => {
   return (
     <div
-      className="w-full overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0f1011] shadow-2xl"
+      className="w-full rounded-xl border border-white/[0.08] bg-[#0f1011] shadow-2xl overflow-hidden"
       aria-busy="true"
       aria-label="음원 목록을 불러오는 중입니다"
     >
-      <table className="w-full text-left border-collapse">
-        <thead>
-          <tr className="border-b border-white/[0.08] text-[11px] font-medium text-neutral-400 bg-white/[0.02]">
-            <th className="py-2.5 px-1 sm:px-3 w-10 sm:w-14 text-center select-none">
-              <div className="w-7 h-7 mx-auto flex items-center justify-center">
-                <span>#</span>
-              </div>
-            </th>
-            <th className="py-2.5 px-2 sm:px-4">곡 제목 / 아티스트</th>
-            <th className="py-2.5 px-4 hidden md:table-cell">앨범</th>
-            <th className="py-2.5 px-4 hidden sm:table-cell">재생 시간</th>
-            <th className="py-2.5 px-4 hidden lg:table-cell">파일 크기</th>
-            <th className="py-2.5 px-3 sm:px-4 text-center sm:text-right w-14 sm:w-36" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-white/[0.04]">
-          {Array.from({ length: rowCount }).map((_, idx) => (
-            <TrackRowSkeleton key={idx} index={idx} />
-          ))}
-        </tbody>
-      </table>
+      {showHeader && (
+        <div className="flex items-center justify-between gap-3 px-3 sm:px-4 py-2.5 border-b border-white/[0.08] bg-white/[0.025]">
+          <Skeleton className="h-[30px] w-20 rounded-md bg-white/[0.06]" />
+          <Skeleton className="h-[30px] w-36 rounded-lg bg-white/[0.06]" />
+        </div>
+      )}
+
+      <div className="w-full overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-white/[0.06] text-[11px] font-medium text-neutral-400 bg-white/[0.015]">
+              <th className="py-2.5 px-1 sm:px-3 w-10 sm:w-14 text-center select-none">
+                <div className="w-7 h-7 mx-auto flex items-center justify-center">
+                  <span>#</span>
+                </div>
+              </th>
+              <th className="py-2.5 px-2 sm:px-4">곡 제목 / 아티스트</th>
+              <th className="py-2.5 px-4 hidden md:table-cell">앨범</th>
+              <th className="py-2.5 px-4 hidden sm:table-cell">재생 시간</th>
+              <th className="py-2.5 px-4 hidden lg:table-cell">파일 크기</th>
+              <th className="py-2.5 px-3 sm:px-4 text-center sm:text-right w-14 sm:w-36" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/[0.04]">
+            {Array.from({ length: rowCount }).map((_, idx) => (
+              <TrackRowSkeleton key={idx} index={idx} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };
