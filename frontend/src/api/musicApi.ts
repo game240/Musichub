@@ -5,6 +5,7 @@ import type {
   DirectUploadCompleteRequest,
   DirectUploadInitRequest,
   DownloadUrlResult,
+  LibrarySummaryDto,
   MusicFileDto,
   Page,
   PlayUrlResult,
@@ -56,6 +57,11 @@ export const musicApi = {
         }
       },
     });
+    return response.data;
+  },
+
+  async getSummary(): Promise<LibrarySummaryDto> {
+    const response = await apiClient.get<LibrarySummaryDto>('/music-files/summary');
     return response.data;
   },
 

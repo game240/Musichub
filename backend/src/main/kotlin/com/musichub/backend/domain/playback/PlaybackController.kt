@@ -7,9 +7,10 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 
 data class PlaybackStateResponse(
-    val currentTrack: MusicFileDto?,
-    val queue: List<MusicFileDto>,
-    val shuffledQueue: List<MusicFileDto>,
+    val currentTrackId: Long?,
+    val queueTrackIds: List<Long>,
+    val shuffledTrackIds: List<Long>,
+    val tracks: List<MusicFileDto>,
     val queueIndex: Int,
     val isShuffle: Boolean,
     val repeatMode: String,

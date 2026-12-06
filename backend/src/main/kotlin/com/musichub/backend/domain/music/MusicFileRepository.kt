@@ -56,6 +56,22 @@ interface MusicFileRepository : JpaRepository<MusicFile, Long> {
 
     fun countByUserIdAndStatus(userId: Long, status: MusicFileStatus): Long
 
+    @Query(
+        """
+        SELECT m.artworkStorageKey
+        FROM MusicFile m
+        WHERE m.user.id = :userId
+          AND m.status = :status
+          AND m.artworkStorageKey IS NOT NULL
+        ORDER BY m.createdAt DESC
+        """
+    )
+    fun findRecentArtworkStorageKeys(
+        userId: Long,
+        status: MusicFileStatus,
+        pageable: Pageable
+    ): List<String>
+
     @Query("SELECT m.user.id, COUNT(m) FROM MusicFile m WHERE m.status = :status AND m.user.id IN :userIds GROUP BY m.user.id")
     fun countTracksByUserIdsAndStatus(userIds: Collection<Long>, status: MusicFileStatus): List<Array<Any>>
 

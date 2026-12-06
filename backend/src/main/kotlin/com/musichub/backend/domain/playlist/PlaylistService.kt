@@ -95,7 +95,7 @@ class PlaylistService(
 
     private fun toMusicDto(file: MusicFile): MusicFileDto {
         val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(file, artworkUrl)
+        return MusicFileDto.from(file, artworkUrl, includeLyrics = false)
     }
 
     private fun extractCoverArtworkUrls(activeItems: List<PlaylistItem>): List<String> {
@@ -152,13 +152,22 @@ class PlaylistService(
         val playlists = playlistRepository.findAllByUserIdOrderByUpdatedAtDescIdDesc(userId)
         if (playlists.isEmpty()) return emptyList()
 
-        val allItems = playlistItemRepository.findAllWithMusicFileByPlaylistIds(playlists.map { it.id })
-        val activeItemsByPlaylist = allItems
-            .filter { it.musicFile.status == MusicFileStatus.ACTIVE }
-            .groupBy { it.playlist.id }
+        val statsByPlaylistId = playlistItemRepository
+            .aggregateStatsByPlaylistIdsAndStatus(playlists.map { it.id })
+            .associateBy { it.playlistId }
 
         return playlists.map { playlist ->
-            toSummaryDto(playlist, activeItemsByPlaylist[playlist.id].orEmpty())
+            val stats = statsByPlaylistId[playlist.id]
+            PlaylistSummaryDto(
+                id = playlist.id,
+                name = playlist.name,
+                description = playlist.description,
+                trackCount = (stats?.trackCount ?: 0L).toInt(),
+                totalDurationMs = stats?.totalDurationMs ?: 0L,
+                coverArtworkUrls = emptyList(),
+                createdAt = playlist.createdAt,
+                updatedAt = playlist.updatedAt
+            )
         }
     }
 

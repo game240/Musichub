@@ -57,6 +57,11 @@ data class MetadataSuggestionsResponse(
     val albums: List<String>
 )
 
+data class LibrarySummaryDto(
+    val totalTrackCount: Long,
+    val recentArtworkUrls: List<String>
+)
+
 data class MusicFileDto(
     val id: Long,
     val fileName: String,
@@ -77,7 +82,11 @@ data class MusicFileDto(
     val createdAt: Instant
 ) {
     companion object {
-        fun from(entity: MusicFile, artworkUrl: String? = null): MusicFileDto = MusicFileDto(
+        fun from(
+            entity: MusicFile,
+            artworkUrl: String? = null,
+            includeLyrics: Boolean = true
+        ): MusicFileDto = MusicFileDto(
             id = entity.id,
             fileName = entity.fileName,
             title = entity.title,
@@ -90,7 +99,7 @@ data class MusicFileDto(
             fileSize = entity.fileSize,
             hasArtwork = entity.artworkStorageKey != null,
             artworkUrl = artworkUrl,
-            lyrics = entity.lyrics,
+            lyrics = if (includeLyrics) entity.lyrics else null,
             playCount = entity.playCount,
             lastPlayedAt = entity.lastPlayedAt,
             tagSyncStatus = entity.tagSyncStatus.name,
@@ -155,12 +164,20 @@ class MusicFileController(
         return ResponseEntity.ok(musicFileService.toDto(musicFile))
     }
 
+    @GetMapping("/summary")
+    fun getLibrarySummary(
+        @AuthenticationPrincipal user: UserPrincipal
+    ): ResponseEntity<LibrarySummaryDto> {
+        return ResponseEntity.ok(musicFileService.getLibrarySummary(user.id))
+    }
+
     @GetMapping
     fun listMusicFiles(
         @AuthenticationPrincipal user: UserPrincipal,
         @PageableDefault(size = 30, sort = ["title"], direction = Sort.Direction.ASC) pageable: Pageable
     ): ResponseEntity<Page<MusicFileDto>> {
-        val page = musicFileService.listMusicFiles(user.id, pageable).map { musicFileService.toDto(it) }
+        val page = musicFileService.listMusicFiles(user.id, pageable)
+            .map { musicFileService.toDto(it, includeLyrics = false) }
         return ResponseEntity.ok(page)
     }
 

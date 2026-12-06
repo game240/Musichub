@@ -1,0 +1,30 @@
+# Initial Load Data & Query Optimization Implementation Plan
+
+- [x] Cut feature branch `feat/initial-load-optimization` in worktree from `dev`
+- [x] Write design specification (`docs/superpowers/specs/2026-12-06-initial-load-optimization-design.md`)
+- [x] Database: Add `V9__add_music_file_initial_load_indexes.sql`
+  - [x] Add `idx_music_file_user_recent_played` partial index on `(user_id, last_played_at DESC)`
+  - [x] Add `idx_music_file_user_active_artwork_created` partial index on `(user_id, created_at DESC)`
+- [x] Backend — Home Summary & Lyrics Exclusion:
+  - [x] Add `findRecentArtworkStorageKeys` to `MusicFileRepository.kt`
+  - [x] Add `LibrarySummaryDto` and `getLibrarySummary` to `MusicFileService.kt` and `GET /api/music-files/summary` to `MusicFileController.kt`
+  - [x] Add `includeLyrics` overload/flag to `MusicFileDto.from` and `MusicFileService.toDto` (`false` in `listMusicFiles`, `RecentlyPlayedService.getRecentlyPlayed`, `PlaylistService.toMusicDto`, `PlaybackService.getPlaybackState`)
+  - [x] Update `MusicFileService.updateMetadata` so `request.lyrics == null` preserves existing `musicFile.lyrics` (including background `rewriteR2Tags`)
+- [x] Backend — Playback State Deduplication:
+  - [x] Update `PlaybackStateResponse` in `PlaybackController.kt` (`currentTrackId`, `queueTrackIds`, `shuffledTrackIds`, `tracks`)
+  - [x] Update `PlaybackService.getPlaybackState` to serialize each distinct active `MusicFile` once (`includeLyrics = false`) and filter inactive IDs
+- [x] Backend — Playlist Summary DB Aggregation:
+  - [x] Add `PlaylistStatsProjection` and `aggregateStatsByPlaylistIdsAndStatus` to `PlaylistItemRepository.kt`
+  - [x] Update `PlaylistService.listPlaylists` to use SQL `GROUP BY` stats and return `coverArtworkUrls = emptyList()`
+  - [x] Set `includeLyrics = false` in `PlaylistService.toMusicDto` for `getPlaylistDetail`
+- [x] Backend Tests:
+  - [x] Update and add tests in `MusicFileServiceUpdateTest.kt`, `RecentlyPlayedServiceTest.kt`, `PlaybackServiceTest.kt`, `PlaylistServiceTest.kt`
+  - [x] Run `./gradlew test` inside worktree
+- [x] Frontend Updates:
+  - [x] Add `LibrarySummaryDto` and `musicApi.getSummary()` in `types/music.ts` and `api/musicApi.ts`
+  - [x] Update `HomePage.tsx` to use `musicApi.getSummary()` (`['music-files', 'summary']`)
+  - [x] Update `EditMetadataModal.tsx` to load full track detail (`musicApi.getMusicFile`) when `track.lyrics == null` and preserve existing lyrics if unhydrated
+  - [x] Update `BatchEditMetadataModal.tsx` to omit `lyrics` from batch `UpdateMusicMetadataDto`
+  - [x] Update `types/playback.ts` and `playerStore.ts` (`initPlaybackState`) to reconstruct `queue`/`shuffledQueue`/`currentTrack` from normalized `PlaybackStateDto`
+  - [x] Run Prettier check, `eslint .`, and `tsc -b && vite build` inside worktree
+- [ ] Propose commit message and merge into `dev` with `--no-ff` only after user approval

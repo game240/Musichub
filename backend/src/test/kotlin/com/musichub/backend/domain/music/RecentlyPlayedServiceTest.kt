@@ -129,6 +129,7 @@ class RecentlyPlayedServiceTest {
             fileName = "song60.mp3",
             fileSize = 2000L,
             title = "Song 60",
+            lyrics = "Some long lyrics",
             lastPlayedAt = Instant.ofEpochMilli(2000000L)
         )
 
@@ -149,6 +150,7 @@ class RecentlyPlayedServiceTest {
         val first = recentlyPlayedService.getRecentlyPlayed(1L, 20)
         assertEquals(2, first.size)
         assertEquals(60L, first[0].id)
+        assertNull(first[0].lyrics)
         assertEquals(50L, first[1].id)
 
         // Second call uses warmed Caffeine cache

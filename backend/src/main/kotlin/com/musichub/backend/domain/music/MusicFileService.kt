@@ -395,9 +395,26 @@ class MusicFileService(
     /**
      * MusicFile 엔티티를 MusicFileDto로 변환 (앨범 아트워크가 있는 경우 Presigned URL 포함)
      */
-    fun toDto(musicFile: MusicFile): MusicFileDto {
+    fun toDto(musicFile: MusicFile): MusicFileDto = toDto(musicFile, includeLyrics = true)
+
+    fun toDto(musicFile: MusicFile, includeLyrics: Boolean): MusicFileDto {
         val artworkUrl = musicFile.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(musicFile, artworkUrl)
+        return MusicFileDto.from(musicFile, artworkUrl, includeLyrics)
+    }
+
+    @Transactional(readOnly = true)
+    fun getLibrarySummary(userId: Long): LibrarySummaryDto {
+        val totalTrackCount = musicFileRepository.countByUserIdAndStatus(userId, MusicFileStatus.ACTIVE)
+        val recentArtworkKeys = musicFileRepository.findRecentArtworkStorageKeys(
+            userId = userId,
+            status = MusicFileStatus.ACTIVE,
+            pageable = PageRequest.of(0, 3)
+        )
+        val recentArtworkUrls = recentArtworkKeys.map { storageService.generatePresignedGetUrl(it) }
+        return LibrarySummaryDto(
+            totalTrackCount = totalTrackCount,
+            recentArtworkUrls = recentArtworkUrls
+        )
     }
 
     @Transactional(readOnly = true)
@@ -448,12 +465,19 @@ class MusicFileService(
         musicFile.year = request.year
         musicFile.genre = request.genre?.trim()?.takeIf { it.isNotBlank() }
         musicFile.trackNumber = request.trackNumber
-        musicFile.lyrics = request.lyrics?.trim()?.takeIf { it.isNotBlank() }
+        if (request.lyrics != null) {
+            musicFile.lyrics = request.lyrics.trim().takeIf { it.isNotBlank() }
+        }
         musicFile.tagSyncStatus = TagSyncStatus.SYNCING
         musicFile.updatedAt = java.time.Instant.now()
 
         // 2. 무거운 작업(R2 파일 다운로드 -> Jaudiotagger 태그 재작성 -> R2 재업로드)은 DB 커밋 완료 후 백그라운드 비동기로 실행
-        dispatchRewriteR2TagsAfterCommit(musicFileId, request)
+        val tagRewriteRequest = if (request.lyrics == null) {
+            request.copy(lyrics = musicFile.lyrics)
+        } else {
+            request
+        }
+        dispatchRewriteR2TagsAfterCommit(musicFileId, tagRewriteRequest)
 
         return musicFile
     }

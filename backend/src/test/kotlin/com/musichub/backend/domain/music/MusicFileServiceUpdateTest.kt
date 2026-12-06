@@ -351,7 +351,80 @@ class MusicFileServiceUpdateTest {
         val result = musicFileService.getMetadataSuggestions(userId, artist)
 
         assertEquals(listOf("IU", "NewJeans", "Taeyeon"), result.artists)
+        assertEquals("LILAC", result.albums[0])
         // Artist's albums ("LILAC", "Palette") should appear first, followed by others ("Get Up", "INVU")
         assertEquals(listOf("LILAC", "Palette", "Get Up", "INVU"), result.albums)
+    }
+
+    @Test
+    fun `getLibrarySummary returns total active track count and up to 3 recent artwork urls`() {
+        given(musicFileRepository.countByUserIdAndStatus(1L, MusicFileStatus.ACTIVE)).willReturn(142L)
+        given(
+            musicFileRepository.findRecentArtworkStorageKeys(
+                userId = 1L,
+                status = MusicFileStatus.ACTIVE,
+                pageable = PageRequest.of(0, 3)
+            )
+        ).willReturn(listOf("users/1/artwork/a1.jpg", "users/1/artwork/a2.jpg"))
+        given(storageService.generatePresignedGetUrl("users/1/artwork/a1.jpg")).willReturn("https://r2/a1.jpg")
+        given(storageService.generatePresignedGetUrl("users/1/artwork/a2.jpg")).willReturn("https://r2/a2.jpg")
+
+        val summary = musicFileService.getLibrarySummary(1L)
+
+        assertEquals(142L, summary.totalTrackCount)
+        assertEquals(listOf("https://r2/a1.jpg", "https://r2/a2.jpg"), summary.recentArtworkUrls)
+    }
+
+    @Test
+    fun `updateMetadata preserves existing lyrics when request lyrics is null`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+        val musicFile = MusicFile(
+            id = 300L,
+            user = user,
+            storageKey = "users/1/audio/track3.mp3",
+            fileName = "track3.mp3",
+            fileSize = 1024L,
+            title = "Old Title",
+            lyrics = "Existing Verse 1\nExisting Chorus",
+            tagSyncStatus = TagSyncStatus.SYNCED
+        )
+
+        given(musicFileRepository.findByIdAndUserId(300L, 1L)).willReturn(Optional.of(musicFile))
+        given(musicFileRepository.findById(300L)).willReturn(Optional.of(musicFile))
+        given(storageService.getObject("users/1/audio/track3.mp3"))
+            .willReturn(ByteArrayInputStream("dummy audio".toByteArray()))
+
+        val result = musicFileService.updateMetadata(
+            1L,
+            300L,
+            UpdateMusicMetadataRequest(
+                title = "Updated Title",
+                artist = "Artist",
+                lyrics = null
+            )
+        )
+
+        assertEquals("Updated Title", result.title)
+        assertEquals("Existing Verse 1\nExisting Chorus", result.lyrics)
+    }
+
+    @Test
+    fun `toDto omits lyrics when includeLyrics is false`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+        val musicFile = MusicFile(
+            id = 400L,
+            user = user,
+            storageKey = "users/1/audio/track4.mp3",
+            fileName = "track4.mp3",
+            fileSize = 1024L,
+            title = "Track 4",
+            lyrics = "Secret Lyrics"
+        )
+
+        val listDto = musicFileService.toDto(musicFile, includeLyrics = false)
+        val detailDto = musicFileService.toDto(musicFile, includeLyrics = true)
+
+        assertNull(listDto.lyrics)
+        assertEquals("Secret Lyrics", detailDto.lyrics)
     }
 }
