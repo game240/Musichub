@@ -18,6 +18,11 @@ export interface MusicFileDto {
   createdAt: string;
 }
 
+export interface LibrarySummaryDto {
+  totalTrackCount: number;
+  recentArtworkUrls: string[];
+}
+
 export interface DirectUploadInitRequest {
   fileName: string;
   mimeType: string;
