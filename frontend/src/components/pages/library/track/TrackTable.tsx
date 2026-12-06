@@ -1,4 +1,5 @@
 import React from 'react';
+import { Music, Play, Shuffle } from 'lucide-react';
 import type { MusicFileDto } from '../../../../types/music';
 import { TrackRow } from './TrackRow';
 import { EmptyState } from '../../../molecules/EmptyState';
@@ -12,6 +13,8 @@ export interface TrackTableProps {
   selectedTrackIds?: Set<number>;
   isSelectionMode?: boolean;
   onPlay: (track: MusicFileDto) => void;
+  onPlayAll?: () => void;
+  onShufflePlay?: () => void;
   onAddToQueue: (track: MusicFileDto) => void;
   onAddToPlaylist?: (track: MusicFileDto) => void;
   onEdit: (track: MusicFileDto) => void;
@@ -35,6 +38,8 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   selectedTrackIds = new Set(),
   isSelectionMode = false,
   onPlay,
+  onPlayAll,
+  onShufflePlay,
   onAddToQueue,
   onAddToPlaylist,
   onEdit,
@@ -73,84 +78,125 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   const showMasterCheckbox = isSelectionMode || isAllSelected || isIndeterminate;
 
   return (
-    <div className="w-full overflow-x-auto rounded-xl border border-white/[0.08] bg-[#0f1011] shadow-2xl">
-      <table className="w-full text-left border-collapse">
-        <thead>
-          <tr className="group/head border-b border-white/[0.08] text-[11px] font-medium text-neutral-400 bg-white/[0.02]">
-            <th
-              className="py-2.5 px-1 sm:px-3 w-10 sm:w-14 text-center select-none cursor-pointer transition-colors duration-150 hover:bg-white/[0.02]"
-              onClick={() => {
-                if (onToggleSelectAll && tracks.length > 0) {
-                  onToggleSelectAll();
-                }
-              }}
-              title={
-                tracks.length === 0 ? undefined : isAllSelected ? '전체 선택 해제' : '전체 선택'
-              }
-            >
-              <div
-                className="w-7 h-7 mx-auto flex items-center justify-center"
-                onClick={(e) => e.stopPropagation()}
+    <div className="w-full rounded-xl border border-white/[0.08] bg-[#0f1011] shadow-2xl overflow-hidden">
+      {(onPlayAll || onShufflePlay) && (
+        <div className="flex items-center justify-between gap-3 px-3 sm:px-4 py-2.5 border-b border-white/[0.08] bg-white/[0.025]">
+          <span className="text-xs text-neutral-400 border border-white/10 bg-white/[0.03] px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 min-w-0">
+            <Music className="w-3.5 h-3.5 text-[#5e6ad2] shrink-0" />
+            <span className="truncate">
+              {isFiltered ? `검색 결과 ${tracks.length}곡` : `총 ${tracks.length}곡`}
+            </span>
+          </span>
+
+          <div className="inline-flex items-center rounded-lg border border-white/[0.08] bg-white/[0.03] p-0.5 shrink-0">
+            {onPlayAll && (
+              <button
+                type="button"
+                onClick={onPlayAll}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-neutral-200 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer whitespace-nowrap"
               >
-                {showMasterCheckbox ? (
-                  <Checkbox
-                    checked={isAllSelected}
-                    indeterminate={isIndeterminate}
-                    onChange={() => {
-                      if (onToggleSelectAll) {
-                        onToggleSelectAll();
-                      }
-                    }}
-                    aria-label="전체 트랙 선택"
-                  />
-                ) : (
-                  <>
-                    <span className="hidden sm:inline sm:group-hover/head:hidden">#</span>
-                    <div className="flex sm:hidden sm:group-hover/head:flex items-center justify-center">
-                      <Checkbox
-                        checked={false}
-                        onChange={() => {
-                          if (onToggleSelectAll) {
-                            onToggleSelectAll();
-                          }
-                        }}
-                        aria-label="전체 트랙 선택"
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            </th>
-            <th className="py-2.5 px-2 sm:px-4">곡 제목 / 아티스트</th>
-            <th className="py-2.5 px-4 hidden md:table-cell">앨범</th>
-            <th className="py-2.5 px-4 hidden sm:table-cell">재생 시간</th>
-            <th className="py-2.5 px-4 hidden lg:table-cell">파일 크기</th>
-            <th className="py-2.5 px-2 sm:px-4 text-center sm:text-right w-14 sm:w-28" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-white/[0.04]">
-          {tracks.map((track, idx) => (
-            <TrackRow
-              key={track.id}
-              track={track}
-              index={idx}
-              isCurrent={track.id === currentTrackId}
-              isPlaying={isPlaying}
-              isDownloading={track.id === downloadingTrackId}
-              isSelected={selectedTrackIds.has(track.id)}
-              isSelectionMode={isSelectionMode}
-              onPlay={onPlay}
-              onAddToQueue={onAddToQueue}
-              onAddToPlaylist={onAddToPlaylist}
-              onEdit={onEdit}
-              onEditAudio={onEditAudio}
-              onDelete={onDelete}
-              onDownload={onDownload}
-              onToggleSelect={onToggleSelect}
-            />
-          ))}
-        </tbody>
-      </table>
+                <Play className="w-3 h-3 fill-current text-[#8590ea]" />
+                <span>전체 재생</span>
+              </button>
+            )}
+            {onPlayAll && onShufflePlay && (
+              <span className="w-px h-3.5 bg-white/[0.08]" aria-hidden="true" />
+            )}
+            {onShufflePlay && (
+              <button
+                type="button"
+                onClick={onShufflePlay}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Shuffle className="w-3 h-3 text-neutral-400" />
+                <span>
+                  셔플<span className="hidden sm:inline"> 재생</span>
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="w-full overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="group/head border-b border-white/[0.06] text-[11px] font-medium text-neutral-400 bg-white/[0.015]">
+              <th
+                className="py-2.5 px-1 sm:px-3 w-10 sm:w-14 text-center select-none cursor-pointer transition-colors duration-150 hover:bg-white/[0.02]"
+                onClick={() => {
+                  if (onToggleSelectAll && tracks.length > 0) {
+                    onToggleSelectAll();
+                  }
+                }}
+                title={
+                  tracks.length === 0 ? undefined : isAllSelected ? '전체 선택 해제' : '전체 선택'
+                }
+              >
+                <div
+                  className="w-7 h-7 mx-auto flex items-center justify-center"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {showMasterCheckbox ? (
+                    <Checkbox
+                      checked={isAllSelected}
+                      indeterminate={isIndeterminate}
+                      onChange={() => {
+                        if (onToggleSelectAll) {
+                          onToggleSelectAll();
+                        }
+                      }}
+                      aria-label="전체 트랙 선택"
+                    />
+                  ) : (
+                    <>
+                      <span className="hidden sm:inline sm:group-hover/head:hidden">#</span>
+                      <div className="flex sm:hidden sm:group-hover/head:flex items-center justify-center">
+                        <Checkbox
+                          checked={false}
+                          onChange={() => {
+                            if (onToggleSelectAll) {
+                              onToggleSelectAll();
+                            }
+                          }}
+                          aria-label="전체 트랙 선택"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </th>
+              <th className="py-2.5 px-2 sm:px-4">곡 제목 / 아티스트</th>
+              <th className="py-2.5 px-4 hidden md:table-cell">앨범</th>
+              <th className="py-2.5 px-4 hidden sm:table-cell">재생 시간</th>
+              <th className="py-2.5 px-4 hidden lg:table-cell">파일 크기</th>
+              <th className="py-2.5 px-2 sm:px-4 text-center sm:text-right w-14 sm:w-28" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/[0.04]">
+            {tracks.map((track, idx) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={idx}
+                isCurrent={track.id === currentTrackId}
+                isPlaying={isPlaying}
+                isDownloading={track.id === downloadingTrackId}
+                isSelected={selectedTrackIds.has(track.id)}
+                isSelectionMode={isSelectionMode}
+                onPlay={onPlay}
+                onAddToQueue={onAddToQueue}
+                onAddToPlaylist={onAddToPlaylist}
+                onEdit={onEdit}
+                onEditAudio={onEditAudio}
+                onDelete={onDelete}
+                onDownload={onDownload}
+                onToggleSelect={onToggleSelect}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };
