@@ -47,7 +47,7 @@ class PlaybackService(
 
     private fun toDto(file: MusicFile): MusicFileDto {
         val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(file, artworkUrl)
+        return MusicFileDto.from(file, artworkUrl, includeLyrics = false)
     }
 
     private fun loadFromDatabase(userId: Long): PlaybackSessionData? {
@@ -108,9 +108,10 @@ class PlaybackService(
 
         if (sessionData == null) {
             return PlaybackStateResponse(
-                currentTrack = null,
-                queue = emptyList(),
-                shuffledQueue = emptyList(),
+                currentTrackId = null,
+                queueTrackIds = emptyList(),
+                shuffledTrackIds = emptyList(),
+                tracks = emptyList(),
                 queueIndex = 0,
                 isShuffle = false,
                 repeatMode = "OFF",
@@ -126,9 +127,10 @@ class PlaybackService(
 
         if (allTrackIds.isEmpty()) {
             return PlaybackStateResponse(
-                currentTrack = null,
-                queue = emptyList(),
-                shuffledQueue = emptyList(),
+                currentTrackId = null,
+                queueTrackIds = emptyList(),
+                shuffledTrackIds = emptyList(),
+                tracks = emptyList(),
                 queueIndex = sessionData.queueIndex,
                 isShuffle = sessionData.isShuffle,
                 repeatMode = sessionData.repeatMode,
@@ -143,14 +145,32 @@ class PlaybackService(
         )
         val fileMap = musicFiles.associateBy { it.id }
 
-        val queueDtos = sessionData.queueTrackIds.mapNotNull { fileMap[it]?.let { file -> toDto(file) } }
-        val shuffledQueueDtos = sessionData.shuffledTrackIds.mapNotNull { fileMap[it]?.let { file -> toDto(file) } }
-        val currentTrackDto = sessionData.currentTrackId?.let { fileMap[it]?.let { file -> toDto(file) } }
+        val activeQueueIds = sessionData.queueTrackIds.filter { fileMap.containsKey(it) }
+        val activeShuffledIds = sessionData.shuffledTrackIds.filter { fileMap.containsKey(it) }
+        val activeCurrentTrackId = sessionData.currentTrackId?.takeIf { fileMap.containsKey(it) }
+
+        val uniqueTracks = buildList {
+            val seenIds = HashSet<Long>(fileMap.size)
+            for (id in activeQueueIds) {
+                if (seenIds.add(id)) {
+                    fileMap[id]?.let { add(toDto(it)) }
+                }
+            }
+            for (id in activeShuffledIds) {
+                if (seenIds.add(id)) {
+                    fileMap[id]?.let { add(toDto(it)) }
+                }
+            }
+            if (activeCurrentTrackId != null && seenIds.add(activeCurrentTrackId)) {
+                fileMap[activeCurrentTrackId]?.let { add(toDto(it)) }
+            }
+        }
 
         return PlaybackStateResponse(
-            currentTrack = currentTrackDto,
-            queue = queueDtos,
-            shuffledQueue = shuffledQueueDtos,
+            currentTrackId = activeCurrentTrackId,
+            queueTrackIds = activeQueueIds,
+            shuffledTrackIds = activeShuffledIds,
+            tracks = uniqueTracks,
             queueIndex = sessionData.queueIndex,
             isShuffle = sessionData.isShuffle,
             repeatMode = sessionData.repeatMode,

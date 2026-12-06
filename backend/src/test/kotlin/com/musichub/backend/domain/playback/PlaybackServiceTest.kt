@@ -49,9 +49,10 @@ class PlaybackServiceTest {
 
         val result = playbackService.getPlaybackState(1L)
 
-        assertNull(result.currentTrack)
-        assertTrue(result.queue.isEmpty())
-        assertTrue(result.shuffledQueue.isEmpty())
+        assertNull(result.currentTrackId)
+        assertTrue(result.queueTrackIds.isEmpty())
+        assertTrue(result.shuffledTrackIds.isEmpty())
+        assertTrue(result.tracks.isEmpty())
         assertEquals(0, result.queueIndex)
         assertFalse(result.isShuffle)
         assertEquals("OFF", result.repeatMode)
@@ -87,9 +88,9 @@ class PlaybackServiceTest {
 
         // Second call should hit Caffeine cache and not query playbackStateRepository again
         val second = playbackService.getPlaybackState(1L)
-        assertNotNull(second.currentTrack)
-        assertEquals(10L, second.currentTrack?.id)
-        assertEquals(1, second.queue.size)
+        assertEquals(10L, second.currentTrackId)
+        assertEquals(listOf(10L), second.queueTrackIds)
+        assertEquals(1, second.tracks.size)
         assertEquals(5000L, second.currentPositionMs)
         verify(playbackStateRepository, times(1)).findById(1L)
     }
@@ -97,7 +98,7 @@ class PlaybackServiceTest {
     @Test
     fun `getPlaybackState falls back to DB on cold start and filters deleted tracks`() {
         val user = User(id = 1L, providerId = "test", email = "test@example.com")
-        val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
+        val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1", lyrics = "Lyrics 1")
         val track2 = MusicFile(id = 20L, user = user, storageKey = "k2", fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
 
         val dbState = PlaybackState(
@@ -123,11 +124,11 @@ class PlaybackServiceTest {
 
         val result = playbackService.getPlaybackState(1L)
 
-        assertNotNull(result.currentTrack)
-        assertEquals(10L, result.currentTrack?.id)
-        assertEquals(2, result.queue.size)
-        assertEquals(10L, result.queue[0].id)
-        assertEquals(20L, result.queue[1].id)
+        assertEquals(10L, result.currentTrackId)
+        assertEquals(listOf(10L, 20L), result.queueTrackIds)
+        assertEquals(listOf(20L, 10L), result.shuffledTrackIds)
+        assertEquals(2, result.tracks.size)
+        assertNull(result.tracks[0].lyrics)
         assertTrue(result.isShuffle)
         assertEquals("ALL", result.repeatMode)
         assertEquals(12000L, result.currentPositionMs)
@@ -301,13 +302,8 @@ class PlaybackServiceTest {
 
         val result = playbackService.getPlaybackState(1L)
 
-        assertEquals(3, result.queue.size)
-        assertEquals(10L, result.queue[0].id)
-        assertEquals(20L, result.queue[1].id)
-        assertEquals(10L, result.queue[2].id)
-        assertEquals(3, result.shuffledQueue.size)
-        assertEquals(20L, result.shuffledQueue[0].id)
-        assertEquals(20L, result.shuffledQueue[1].id)
-        assertEquals(10L, result.shuffledQueue[2].id)
+        assertEquals(listOf(10L, 20L, 10L), result.queueTrackIds)
+        assertEquals(listOf(20L, 20L, 10L), result.shuffledTrackIds)
+        assertEquals(2, result.tracks.size)
     }
 }

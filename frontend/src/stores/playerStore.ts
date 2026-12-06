@@ -667,25 +667,43 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     initPlaybackState: (state: PlaybackStateDto) => {
-      if (!state.currentTrack && state.queue.length === 0) {
+      if (state.currentTrackId == null && state.queueTrackIds.length === 0) {
         return;
       }
+
+      const trackMap = new Map(state.tracks.map((t) => [t.id, t]));
+      const currentTrack =
+        state.currentTrackId != null ? (trackMap.get(state.currentTrackId) ?? null) : null;
+      const queue = state.queueTrackIds
+        .map((id) => trackMap.get(id))
+        .filter((t): t is MusicFileDto => Boolean(t));
+      const shuffledQueue = state.shuffledTrackIds
+        .map((id) => trackMap.get(id))
+        .filter((t): t is MusicFileDto => Boolean(t));
+
+      if (!currentTrack && queue.length === 0) {
+        return;
+      }
+
+      const activeList = state.isShuffle && shuffledQueue.length > 0 ? shuffledQueue : queue;
+      const safeQueueIndex =
+        activeList.length > 0 ? Math.min(Math.max(0, state.queueIndex), activeList.length - 1) : -1;
 
       pendingNextShuffleCycle = null;
       audioEngine.stopAndResetAll();
       playbackSync.markSyncAnchor();
       const posSeconds = state.currentPositionMs / 1000;
-      const durationSec = state.currentTrack?.durationMs ? state.currentTrack.durationMs / 1000 : 0;
+      const durationSec = currentTrack?.durationMs ? currentTrack.durationMs / 1000 : 0;
 
       set({
-        currentTrack: state.currentTrack,
+        currentTrack,
         streamUrl: null,
-        queue: [...state.queue],
-        shuffledQueue: [...state.shuffledQueue],
-        queueSlotIds: state.queue.map(() => null),
-        shuffledSlotIds: state.shuffledQueue.map(() => null),
+        queue,
+        shuffledQueue,
+        queueSlotIds: queue.map(() => null),
+        shuffledSlotIds: shuffledQueue.map(() => null),
         playbackContext: null,
-        queueIndex: state.queueIndex,
+        queueIndex: safeQueueIndex,
         isShuffle: state.isShuffle,
         repeatMode: state.repeatMode,
         currentTime: posSeconds,
@@ -694,9 +712,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         isLoading: false,
       });
 
-      if (state.currentTrack) {
+      if (currentTrack) {
         resetMediaSessionSync();
-        syncMediaSessionMetadata(state.currentTrack, () => get().currentTrack?.id);
+        syncMediaSessionMetadata(currentTrack, () => get().currentTrack?.id);
       }
     },
 
