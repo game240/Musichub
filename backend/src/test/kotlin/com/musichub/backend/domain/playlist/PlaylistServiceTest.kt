@@ -80,26 +80,25 @@ class PlaylistServiceTest {
     }
 
     @Test
-    fun `listPlaylists aggregates counts durations and distinct cover artworks up to 4`() {
+    fun `listPlaylists aggregates counts and durations via DB stats projection`() {
         val playlist = Playlist(id = 5L, user = user, name = "Night Drive", description = "Chill")
-        val item1 = PlaylistItem(id = 101L, playlist = playlist, musicFile = track1, position = 0)
-        val item2 = PlaylistItem(id = 102L, playlist = playlist, musicFile = track1, position = 1)
-        val item3 = PlaylistItem(id = 103L, playlist = playlist, musicFile = track2, position = 2)
-        val item4 = PlaylistItem(id = 104L, playlist = playlist, musicFile = track3, position = 3)
+        val stats = object : PlaylistStatsProjection {
+            override val playlistId: Long = 5L
+            override val trackCount: Long = 4L
+            override val totalDurationMs: Long = 120000L + 120000L + 180000L + 90000L
+        }
 
         given(playlistRepository.findAllByUserIdOrderByUpdatedAtDescIdDesc(1L)).willReturn(listOf(playlist))
-        given(playlistItemRepository.findAllWithMusicFileByPlaylistIds(listOf(5L)))
-            .willReturn(listOf(item1, item2, item3, item4))
-        given(storageService.generatePresignedGetUrl("users/1/artwork/10.jpg")).willReturn("https://cdn/10.jpg")
-        given(storageService.generatePresignedGetUrl("users/1/artwork/20.jpg")).willReturn("https://cdn/20.jpg")
+        given(playlistItemRepository.aggregateStatsByPlaylistIdsAndStatus(listOf(5L)))
+            .willReturn(listOf(stats))
 
         val result = playlistService.listPlaylists(1L)
 
         assertEquals(1, result.size)
         val summary = result[0]
         assertEquals(4, summary.trackCount)
-        assertEquals(120000L + 120000L + 180000L + 90000L, summary.totalDurationMs)
-        assertEquals(listOf("https://cdn/10.jpg", "https://cdn/20.jpg"), summary.coverArtworkUrls)
+        assertEquals(510000L, summary.totalDurationMs)
+        assertTrue(summary.coverArtworkUrls.isEmpty())
     }
 
     @Test
