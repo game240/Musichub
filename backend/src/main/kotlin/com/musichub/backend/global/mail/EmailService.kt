@@ -34,8 +34,8 @@ class SmtpEmailService(
 
     private fun getSubjectAndDescription(purpose: String): Pair<String, String> {
         return when (purpose) {
-            "회원가입" -> Pair("[Music Hub] 회원가입을 위한 인증번호입니다", "회원가입을 위한 인증번호입니다.")
-            else -> Pair("[Music Hub] 비밀번호 ${purpose}을 위한 인증번호입니다", "비밀번호 ${purpose}을 위한 인증번호입니다.")
+            "회원가입" -> Pair("[담음] 회원가입을 위한 인증번호입니다", "회원가입을 위한 인증번호입니다.")
+            else -> Pair("[담음] 비밀번호 ${purpose}을 위한 인증번호입니다", "비밀번호 ${purpose}을 위한 인증번호입니다.")
         }
     }
 
@@ -51,14 +51,14 @@ class SmtpEmailService(
             val message: MimeMessage = mailSender.createMimeMessage()
             val helper = MimeMessageHelper(message, true, "UTF-8")
 
-            helper.setFrom(mailUsername, "Music Hub")
+            helper.setFrom(mailUsername, "담음")
             helper.setTo(toEmail)
             helper.setSubject(subject)
 
             val htmlContent = """
                 <div style="max-width: 500px; margin: 0 auto; padding: 32px 24px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0f1011; color: #f5f5f5; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.1);">
                     <div style="text-align: center; margin-bottom: 24px;">
-                        <h2 style="color: #ffffff; margin: 0; font-size: 20px; font-weight: 700;">Music Hub</h2>
+                        <h2 style="color: #ffffff; margin: 0; font-size: 20px; font-weight: 700;">담음</h2>
                         <p style="color: #888888; font-size: 13px; margin-top: 6px;">클라우드 음원 스트리밍 보관함</p>
                     </div>
                     <div style="background-color: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 24px; text-align: center; margin-bottom: 20px;">
@@ -91,7 +91,7 @@ class SmtpEmailService(
             """
             
             ======================================================================
-            [Music Hub Email Verification]
+            [담음 이메일 인증]
             To: {}
             Subject: {}
             ----------------------------------------------------------------------

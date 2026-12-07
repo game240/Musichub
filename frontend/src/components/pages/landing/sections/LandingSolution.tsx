@@ -40,7 +40,7 @@ export const LandingSolution: React.FC = () => {
         <div className="text-center max-w-2xl mx-auto mb-14 md:mb-18">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-[#8590ed] text-xs font-medium mb-3">
             <Zap className="w-3 h-3" />
-            <span>The Music Hub Advantage</span>
+            <span>담음만의 강점</span>
           </div>
           <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-tight">
             어떤 음원이든 제약 없이,
@@ -63,7 +63,7 @@ export const LandingSolution: React.FC = () => {
             </div>
             <div className="md:col-span-3 p-4 md:px-5 text-neutral-400">일반 스트리밍</div>
             <div className="md:col-span-3 p-4 md:px-5 text-[#8590ed] font-semibold bg-[#5e6ad2]/10 border-l border-white/[0.08]">
-              Music Hub
+              담음
             </div>
           </div>
 
@@ -103,12 +103,12 @@ export const LandingSolution: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Music Hub */}
+                {/* 담음 */}
                 <div className="md:col-span-3 p-3 sm:p-4 md:py-4 md:px-5 text-neutral-200 bg-[#5e6ad2]/[0.08] md:bg-[#5e6ad2]/[0.03] md:border-l border-[#5e6ad2]/20 md:border-white/[0.06] rounded-xl md:rounded-none m-3 md:m-0 flex items-start gap-2 border md:border-0 md:border-l">
                   <Check className="w-4 h-4 text-[#5e6ad2] flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
                     <span className="md:hidden text-[10px] text-[#8590ed] font-mono mb-0.5 font-semibold">
-                      Music Hub
+                      담음
                     </span>
                     <span className="text-white text-xs md:text-sm font-medium leading-relaxed">
                       {row.musichub}

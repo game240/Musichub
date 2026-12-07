@@ -256,7 +256,7 @@ export const AccountSecurityModal: React.FC<AccountSecurityModalProps> = ({
     <Modal isOpen={isOpen} onClose={onClose} title="로그인 수단 및 계정 보안" maxWidth="lg">
       <div className="flex flex-col gap-5">
         <p className="text-xs text-neutral-400 leading-relaxed">
-          Music Hub에 접속할 수 있는 로그인 수단을 관리합니다. Google 원클릭 로그인과 일반 비밀번호
+          담음에 접속할 수 있는 로그인 수단을 관리합니다. Google 원클릭 로그인과 일반 비밀번호
           로그인을 모두 등록하여 편리하게 이용하실 수 있습니다.
         </p>
 

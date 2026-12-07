@@ -144,7 +144,7 @@ class UserIdentityService(
         val existingIdentity = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleSubject)
         if (existingIdentity.isPresent) {
             if (existingIdentity.get().user.id != userId) {
-                throw IllegalStateException("해당 Google 계정은 이미 다른 Music Hub 계정에 연결되어 있습니다.")
+                throw IllegalStateException("해당 Google 계정은 이미 다른 담음 계정에 연결되어 있습니다.")
             }
             return
         }

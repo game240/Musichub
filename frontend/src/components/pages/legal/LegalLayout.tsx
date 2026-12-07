@@ -50,7 +50,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
                 <Disc3 className="w-3.5 h-3.5 text-[#5e6ad2]" />
               </div>
               <span className="font-semibold text-sm text-white tracking-tight hidden sm:inline">
-                Music Hub
+                담음
               </span>
             </button>
           </div>
@@ -104,7 +104,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
 
         {/* Bottom Back Button & Footer */}
         <div className="mt-16 pt-8 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
-          <p>© 2026 Music Hub. All rights reserved.</p>
+          <p>© 2026 담음. All rights reserved.</p>
           <Button variant="secondary" size="sm" onClick={onBack} className="gap-1.5">
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{backButtonLabel}</span>

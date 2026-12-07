@@ -17,7 +17,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
     <LegalLayout
       currentTab="privacy"
       title="개인정보처리방침"
-      subtitle="Music Hub(이하 '서비스')는 정보통신망 이용촉진 및 정보보호 등에 관한 법률 및 개인정보 보호법을 준수하며, 이용자의 개인정보를 소중하게 보호합니다."
+      subtitle="담음(이하 '서비스')은 정보통신망 이용촉진 및 정보보호 등에 관한 법률 및 개인정보 보호법을 준수하며, 이용자의 개인정보를 소중하게 보호합니다."
       lastUpdated="2026년 11월 21일"
       onBack={onBack}
       onNavigateLegal={onNavigateLegal}
@@ -30,9 +30,9 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
           <span>개인정보 보호 서약</span>
         </div>
         <p className="text-xs text-neutral-400 leading-relaxed">
-          Music Hub는 이용자의 개인 식별 정보를 광고나 마케팅 목적으로 제3자에게 판매하거나 무단
-          공유하지 않으며, 클라우드 기반 개인 음악 라이브러리 및 스트리밍 서비스 제공을 위한
-          최소한의 정보만을 수집합니다.
+          담음은 이용자의 개인 식별 정보를 광고나 마케팅 목적으로 제3자에게 판매하거나 무단 공유하지
+          않으며, 클라우드 기반 개인 음악 라이브러리 및 스트리밍 서비스 제공을 위한 최소한의
+          정보만을 수집합니다.
         </p>
       </div>
 
@@ -178,7 +178,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             계정과 함께 탈퇴 및 데이터 파기를 요청하시면 확인 즉시 계정 및 업로드된 음원 데이터를
             영구 파기합니다.
           </p>
-          <p className="text-neutral-300 font-mono">신청 및 문의 이메일: support@musichub.kr</p>
+          <p className="text-neutral-300 font-mono">신청 및 문의 이메일: cjh648666@gmail.com</p>
         </div>
       </section>
 
@@ -216,7 +216,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
         <div className="p-3.5 rounded-lg border border-white/[0.08] bg-[#0c0d0e] text-xs text-neutral-300 space-y-1">
           <div className="flex items-center gap-1.5 text-white font-medium">
             <Mail className="w-3.5 h-3.5 text-[#5e6ad2]" />
-            <span>Music Hub 개인정보 관리팀</span>
+            <span>담음 개인정보 관리팀</span>
           </div>
           <p className="text-neutral-400">문의 이메일: cjh648666@gmail.com</p>
         </div>

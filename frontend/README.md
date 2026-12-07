@@ -1,6 +1,6 @@
-# Music Hub Frontend
+# 담음 Frontend
 
-Web client for Music Hub, a personal cloud music locker and streaming service.
+Web client for 담음 (`dameum.cloud`), a personal cloud music locker and streaming service.
 
 ## Tech Stack
 - React 19 + TypeScript

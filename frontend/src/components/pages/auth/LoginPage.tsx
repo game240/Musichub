@@ -259,7 +259,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setAuth(
       {
         id: 1,
-        email: 'developer@musichub.local',
+        email: 'developer@dameum.local',
         displayName: '로컬 개발자',
         profileImageUrl: null,
         storageUsedBytes: 0,
@@ -320,7 +320,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <Disc3 className="w-8 h-8" />
         </div>
 
-        <h1 className="text-xl font-bold text-neutral-100 mb-2">Music Hub</h1>
+        <h1 className="text-xl font-bold text-neutral-100 mb-2">담음</h1>
         <p className="text-sm text-neutral-400 mb-6 max-w-xs leading-relaxed">
           보유한 음원을 손실 없이 안전하게 보관하고, 언제 어디서나 끊김 없이 스트리밍하세요.
         </p>
@@ -539,7 +539,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         {/* Legal Consent Notice */}
         <p className="text-[11px] text-neutral-500 text-center leading-relaxed mb-6 px-1">
-          계속 진행하면 Music Hub의{' '}
+          계속 진행하면 담음의{' '}
           <button
             type="button"
             onClick={() =>
@@ -573,7 +573,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       {/* Footer Legal Links */}
       <footer className="mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 text-xs text-neutral-500 relative z-10">
-        <span>© 2026 Music Hub</span>
+        <span>© 2026 담음</span>
         <span>·</span>
         <button
           type="button"

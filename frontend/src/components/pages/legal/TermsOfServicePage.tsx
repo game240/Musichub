@@ -17,7 +17,7 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
     <LegalLayout
       currentTab="terms"
       title="서비스 이용약관"
-      subtitle="Music Hub(이하 '서비스')를 이용해 주셔서 감사합니다. 본 약관은 서비스 이용에 관한 권리, 의무 및 책임사항을 규정합니다."
+      subtitle="담음(이하 '서비스')을 이용해 주셔서 감사합니다. 본 약관은 서비스 이용에 관한 권리, 의무 및 책임사항을 규정합니다."
       lastUpdated="2026년 11월 21일"
       onBack={onBack}
       onNavigateLegal={onNavigateLegal}
@@ -30,7 +30,7 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
           <span>핵심 이용 수칙 요약</span>
         </div>
         <p className="text-xs text-neutral-400 leading-relaxed">
-          Music Hub는 개인이 정당하게 소장하고 있는 음원을 클라우드에 보관하고 개인적으로 감상할 수
+          담음은 개인이 정당하게 소장하고 있는 음원을 클라우드에 보관하고 개인적으로 감상할 수
           있도록 지원하는 프라이빗 클라우드 오디오 라이브러리 서비스입니다. 저작권 침해 음원의
           불법적인 업로드나 공유는 엄격히 금지됩니다.
         </p>
@@ -40,7 +40,7 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
       <section className="space-y-3">
         <h2 className="text-base sm:text-lg font-semibold text-white">제1조 (목적)</h2>
         <p className="text-neutral-300">
-          본 약관은 회원이 Music Hub가 제공하는 음악 스트리밍 및 클라우드 음원 보관 서비스(이하
+          본 약관은 회원이 담음이 제공하는 음악 스트리밍 및 클라우드 음원 보관 서비스(이하
           '서비스')를 이용함에 있어 서비스와 회원 간의 권리, 의무 및 책임사항, 기타 필요한 사항을
           규정함을 목적으로 합니다.
         </p>
@@ -52,7 +52,7 @@ export const TermsOfServicePage: React.FC<TermsOfServicePageProps> = ({
         <ul className="list-disc list-inside text-xs sm:text-sm text-neutral-400 space-y-1.5 pl-2">
           <li>
             <strong className="text-neutral-200">'서비스':</strong> 단말기(PC, 모바일 등)에 상관없이
-            회원이 이용할 수 있는 Music Hub 웹 서비스 및 제반 오디오 플레이어 기능.
+            회원이 이용할 수 있는 담음 웹 서비스 및 제반 오디오 플레이어 기능.
           </li>
           <li>
             <strong className="text-neutral-200">'회원':</strong> 본 약관에 동의하고 계정을 등록하여

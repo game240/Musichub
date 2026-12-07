@@ -1,6 +1,6 @@
-# Music Hub
+# 담음 (dameum.cloud)
 
-Music Hub is a personal cloud music locker and streaming service that allows users to securely store their own audio files in cloud storage and stream them seamlessly across web and mobile platforms.
+담음은 개인 소장 오디오 파일을 클라우드 스토리지에 안전하게 보관하고 웹과 모바일에서 끊김 없이 스트리밍할 수 있는 개인 클라우드 음악 보관함 서비스입니다.
 
 ---
 
