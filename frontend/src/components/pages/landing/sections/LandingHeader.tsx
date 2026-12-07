@@ -71,7 +71,7 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, o
               />
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-sm tracking-tight text-white">Music Hub</span>
+              <span className="font-semibold text-sm tracking-tight text-white">담음</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/10 bg-white/5 text-neutral-400">
                 v0.3
               </span>

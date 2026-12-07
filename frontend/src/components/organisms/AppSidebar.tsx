@@ -52,7 +52,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             <Disc3 className="w-5 h-5 animate-spin-slow" />
           </div>
           <span className="text-sm font-semibold text-neutral-100 group-hover:text-white transition-colors">
-            Music Hub
+            담음
           </span>
         </button>
 

@@ -96,7 +96,7 @@ export const AccountDropdown: React.FC<AccountDropdownProps> = ({
               )}
               <div className="overflow-hidden">
                 <p className="text-xs font-semibold text-neutral-100 truncate">
-                  {user.displayName || '뮤직허브 사용자'}
+                  {user.displayName || '담음 사용자'}
                 </p>
                 <p className="text-[11px] text-neutral-400 truncate">{user.email}</p>
               </div>

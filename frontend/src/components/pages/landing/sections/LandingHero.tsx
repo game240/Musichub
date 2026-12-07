@@ -31,15 +31,24 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
           <span className="truncate">개인 소장 음원을 위한 나만의 클라우드 보관함</span>
         </div>
 
-        {/* Headline */}
-        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white max-w-3xl leading-[1.15] break-keep">
-          스트리밍에 없는 음악도,
-          <br />
-          <span className="text-neutral-300">어디서나 나만의 플레이리스트로.</span>
+        {/* Brand Dictionary Headline */}
+        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white max-w-4xl leading-[1.2] break-keep">
+          <span className="inline-flex items-baseline gap-1.5 sm:gap-2">
+            <span>담음</span>
+            <span className="text-xl sm:text-3xl md:text-4xl font-medium text-[#8590ed]">(音)</span>
+          </span>
+          <span className="text-neutral-500 font-normal mx-2 sm:mx-3">:</span>
+          <span className="text-neutral-200">소리를 담다</span>
         </h1>
 
+        {/* Secondary Tagline */}
+        <p className="mt-4 text-lg sm:text-2xl md:text-3xl font-semibold tracking-tight text-neutral-300 max-w-3xl leading-[1.3] break-keep">
+          스트리밍에 없는 음악도,{' '}
+          <span className="text-neutral-400">어디서나 나만의 플레이리스트로.</span>
+        </p>
+
         {/* Subhead */}
-        <p className="mt-5 text-sm sm:text-base md:text-lg text-neutral-400 max-w-2xl leading-relaxed font-normal break-keep">
+        <p className="mt-4 text-sm sm:text-base md:text-lg text-neutral-400 max-w-2xl leading-relaxed font-normal break-keep">
           스트리밍 앱에 없는 커버곡, 라이브, 소장 음원까지.
           <br className="hidden sm:inline" /> 초고속 개인 클라우드 보관함에서 원본 음질 그대로,
           어디서나 끊김 없이 스트리밍하세요.

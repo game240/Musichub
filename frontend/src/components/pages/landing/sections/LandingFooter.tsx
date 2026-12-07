@@ -14,7 +14,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onNavigateLegal })
           <div className="w-6 h-6 rounded-md bg-[#5e6ad2] flex items-center justify-center">
             <Disc3 className="w-3.5 h-3.5 text-white" />
           </div>
-          <span className="font-semibold text-white tracking-tight text-sm">Music Hub</span>
+          <span className="font-semibold text-white tracking-tight text-sm">담음</span>
         </div>
 
         {/* Right: Legal & Github Links */}
@@ -52,7 +52,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onNavigateLegal })
       </div>
 
       <div className="max-w-6xl mx-auto mt-6 pt-6 border-t border-white/[0.04] text-center text-neutral-400 text-[11px] font-mono">
-        © {new Date().getFullYear()} Music Hub. All rights reserved. Built for Personal Music
+        © {new Date().getFullYear()} 담음. All rights reserved. Built for Personal Music
         Collections.
       </div>
     </footer>

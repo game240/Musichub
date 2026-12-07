@@ -62,7 +62,7 @@ export const PlayerMockup: React.FC = () => {
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700/80" />
           </div>
           <span className="ml-2 font-mono text-[11px] text-neutral-400 truncate">
-            Music Hub
+            담음
             <span className="hidden sm:inline text-neutral-600"> • </span>
             <span className="hidden sm:inline text-neutral-500">Direct Cloud Stream</span>
           </span>

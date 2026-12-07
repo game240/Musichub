@@ -103,7 +103,7 @@ const queryClient = new QueryClient({
 const FullScreenFallback: React.FC = () => (
   <div className="min-h-screen bg-[#08090a] flex flex-col items-center justify-center gap-3">
     <div className="w-7 h-7 border-2 border-[#5e6ad2] border-t-transparent rounded-full animate-spin" />
-    <p className="text-xs text-neutral-400">뮤직허브 불러오는 중...</p>
+    <p className="text-xs text-neutral-400">담음 불러오는 중...</p>
   </div>
 );
 

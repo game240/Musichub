@@ -100,7 +100,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               <div className="p-1.5 bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 rounded-lg text-[#5e6ad2] shrink-0">
                 <Disc3 className="w-5 h-5 animate-spin-slow" />
               </div>
-              <h1 className="text-sm font-semibold text-neutral-100 truncate">Music Hub</h1>
+              <h1 className="text-sm font-semibold text-neutral-100 truncate">담음</h1>
             </div>
           </div>
 

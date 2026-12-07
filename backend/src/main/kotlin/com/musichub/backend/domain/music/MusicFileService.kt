@@ -307,7 +307,7 @@ class MusicFileService(
         val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
             .withZone(ZoneId.of("Asia/Seoul"))
             .format(Instant.now())
-        val zipFilename = "MusicHub_$timestamp.zip"
+        val zipFilename = "dameum_$timestamp.zip"
 
         val ticketId = batchDownloadTicketManager.createTicket(
             userId = userId,
