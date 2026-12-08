@@ -67,6 +67,9 @@ musichub:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
 
+  mail:
+    from: ${SPRING_MAIL_FROM:}
+
 logging:
   level:
     com.musichub: DEBUG

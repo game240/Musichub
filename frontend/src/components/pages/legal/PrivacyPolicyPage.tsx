@@ -178,7 +178,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             계정과 함께 탈퇴 및 데이터 파기를 요청하시면 확인 즉시 계정 및 업로드된 음원 데이터를
             영구 파기합니다.
           </p>
-          <p className="text-neutral-300 font-mono">신청 및 문의 이메일: cjh648666@gmail.com</p>
+          <p className="text-neutral-300 font-mono">신청 및 문의 이메일: support@dameum.cloud</p>
         </div>
       </section>
 
@@ -218,7 +218,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
             <Mail className="w-3.5 h-3.5 text-[#5e6ad2]" />
             <span>담음 개인정보 관리팀</span>
           </div>
-          <p className="text-neutral-400">문의 이메일: cjh648666@gmail.com</p>
+          <p className="text-neutral-400">문의 이메일: support@dameum.cloud</p>
         </div>
       </section>
     </LegalLayout>
