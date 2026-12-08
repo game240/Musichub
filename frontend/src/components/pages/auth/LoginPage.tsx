@@ -254,22 +254,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setError('Google 로그인이 취소되었거나 초기화에 실패했습니다.');
   };
 
-  // Mock login for local development / testing without Google credentials configured
-  const handleDevBypass = () => {
-    setAuth(
-      {
-        id: 1,
-        email: 'developer@dameum.local',
-        displayName: '로컬 개발자',
-        profileImageUrl: null,
-        storageUsedBytes: 0,
-        volume: 100,
-      },
-      'dev-access-token-local',
-    );
-    onLoginSuccess?.();
-  };
-
   const handleHistoryBack = () => {
     if (window.history.length > 1) {
       window.history.back();
@@ -538,7 +522,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </div>
 
         {/* Legal Consent Notice */}
-        <p className="text-[11px] text-neutral-500 text-center leading-relaxed mb-6 px-1">
+        <p className="text-[11px] text-neutral-500 text-center leading-relaxed px-1">
           계속 진행하면 담음의{' '}
           <button
             type="button"
@@ -561,14 +545,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </button>
           에 <br /> 동의하는 것으로 간주됩니다.
         </p>
-
-        {/* Developer Sandbox Mode Bypass */}
-        <div className="pt-6 border-t border-white/[0.08] w-full flex flex-col items-center gap-2">
-          <p className="text-[11px] text-neutral-500">로컬 개발 환경에서 테스트 중이신가요?</p>
-          <Button variant="ghost" size="sm" onClick={handleDevBypass}>
-            로컬 개발자 모드로 접속
-          </Button>
-        </div>
       </div>
 
       {/* Footer Legal Links */}
