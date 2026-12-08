@@ -16,7 +16,8 @@ interface EmailService {
 @Service
 class SmtpEmailService(
     private val mailSender: JavaMailSender,
-    @Value("\${spring.mail.username:}") private val mailUsername: String
+    @Value("\${spring.mail.username:}") private val mailUsername: String,
+    @Value("\${musichub.mail.from:}") private val mailFrom: String = ""
 ) : EmailService {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -51,7 +52,8 @@ class SmtpEmailService(
             val message: MimeMessage = mailSender.createMimeMessage()
             val helper = MimeMessageHelper(message, true, "UTF-8")
 
-            helper.setFrom(mailUsername, "담음")
+            val fromAddress = mailFrom.ifBlank { mailUsername }
+            helper.setFrom(fromAddress, "담음")
             helper.setTo(toEmail)
             helper.setSubject(subject)
 
