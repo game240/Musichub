@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { MousePointerClick, Pause, Play, Repeat, RotateCcw } from 'lucide-react';
-import { Button } from '../../../atoms/Button';
+import { MousePointerClick } from 'lucide-react';
 import { WaveformTrimmer } from '../../../organisms/audio-editor/WaveformTrimmer';
 import { VolumeControls } from '../../../organisms/audio-editor/VolumeControls';
+import { EditorTransportBar } from '../../../organisms/audio-editor/EditorTransportBar';
 import { useAudioPreview } from '../../../organisms/audio-editor/useAudioPreview';
-import { formatMsToPreciseTime } from '../../../organisms/audio-editor/timeFormat';
 import { SAMPLE_EDITOR_TRACKS, type SampleEditorTrack } from '../data/sampleEditorTracks';
 
 interface RealAudioEditorPanelProps {
@@ -80,59 +79,18 @@ const RealAudioEditorPanel: React.FC<RealAudioEditorPanelProps> = ({ track }) =>
       />
 
       {/* Preview Transport Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => void preview.togglePlay()}
-          >
-            {preview.isPlaying ? (
-              <>
-                <Pause className="w-3.5 h-3.5 fill-current" />
-                <span>일시정지</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>구간 미리듣기</span>
-              </>
-            )}
-          </Button>
-
-          <button
-            type="button"
-            onClick={preview.toggleLoop}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-              preview.isLooping
-                ? 'bg-[#5e6ad2]/20 border-[#5e6ad2]/50 text-[#a5aeff]'
-                : 'bg-white/[0.04] border-white/[0.08] text-neutral-400 hover:text-white'
-            }`}
-          >
-            <Repeat className="w-3.5 h-3.5" />
-            <span>반복</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs">
-          <span className="px-2.5 py-1 rounded-full bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 text-[#a5aeff] font-medium font-mono tabular-nums">
-            선택 {formatMsToPreciseTime(selectionDurationMs)} / 전체{' '}
-            {formatMsToPreciseTime(durationMs)}
-          </span>
-          {hasAnyChange ? (
-            <button
-              type="button"
-              onClick={handleResetAll}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
-              title="편집 내용 초기화"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>초기화</span>
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <EditorTransportBar
+        isPlaying={preview.isPlaying}
+        isLooping={preview.isLooping}
+        selectionDurationMs={selectionDurationMs}
+        durationMs={durationMs}
+        showReset={hasAnyChange}
+        resetLabel="초기화"
+        resetTitle="편집 내용 초기화"
+        onTogglePlay={() => void preview.togglePlay()}
+        onToggleLoop={preview.toggleLoop}
+        onReset={handleResetAll}
+      />
 
       {preview.previewError ? (
         <p className="text-[11px] text-amber-400 px-1">{preview.previewError}</p>

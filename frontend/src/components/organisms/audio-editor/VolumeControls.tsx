@@ -84,7 +84,9 @@ export const VolumeControls: React.FC<VolumeControlsProps> = ({
           >
             0 dB (원본)
           </button>
-          <span className="absolute right-0 top-0">+12 dB (클리핑 방지)</span>
+          <span className="absolute right-0 top-0">
+            +12 dB<span className="hidden sm:inline"> (클리핑 방지)</span>
+          </span>
         </div>
       </div>
 
