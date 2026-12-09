@@ -132,9 +132,26 @@ const AppContent: React.FC = () => {
   );
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
   const hasSessionHint = useMemo(() => hasAuthSessionHint(), []);
+  const [isInitializingAuth, setIsInitializingAuth] = useState(() => {
+    const initialRoute = getRouteFromPath();
+    return (
+      initialRoute === 'library' ||
+      initialRoute === 'playlist-detail' ||
+      initialRoute === 'admin-users' ||
+      initialRoute === 'extractions'
+    );
+  });
 
   useEffect(() => {
-    checkAuthSession();
+    const initialRoute = getRouteFromPath();
+    const isAuthenticatedRoute =
+      initialRoute === 'library' ||
+      initialRoute === 'playlist-detail' ||
+      initialRoute === 'admin-users' ||
+      initialRoute === 'extractions';
+    checkAuthSession({ forceRefresh: isAuthenticatedRoute }).finally(() => {
+      setIsInitializingAuth(false);
+    });
   }, [checkAuthSession]);
 
   // Preload the active route chunk in parallel with auth session refresh for returning users
@@ -299,6 +316,21 @@ const AppContent: React.FC = () => {
     );
   }
 
+  // Top-level /login route: Render immediately without blocking on background session refresh
+  if (currentRoute === 'login') {
+    return (
+      <Suspense fallback={<FullScreenFallback />}>
+        <LoginPage
+          currentUser={user}
+          onLoginSuccess={handleLoginSuccess}
+          onNavigateLegal={navigateToLegal}
+          onBackToLanding={navigateBack}
+          onBackToLibrary={handleLoginSuccess}
+        />
+      </Suspense>
+    );
+  }
+
   const activeRouteSkeleton =
     currentRoute === 'library' ? (
       <LibraryPageSkeleton />
@@ -308,7 +340,7 @@ const AppContent: React.FC = () => {
       <HomePageSkeleton />
     );
 
-  if (isLoading) {
+  if (isLoading || isInitializingAuth) {
     const isAuthenticatedRoute =
       currentRoute === 'library' ||
       currentRoute === 'playlist-detail' ||
@@ -334,21 +366,6 @@ const AppContent: React.FC = () => {
     }
 
     return <FullScreenFallback />;
-  }
-
-  // Top-level /login route: Accessible even when authenticated
-  if (currentRoute === 'login') {
-    return (
-      <Suspense fallback={<FullScreenFallback />}>
-        <LoginPage
-          currentUser={user}
-          onLoginSuccess={handleLoginSuccess}
-          onNavigateLegal={navigateToLegal}
-          onBackToLanding={navigateBack}
-          onBackToLibrary={handleLoginSuccess}
-        />
-      </Suspense>
-    );
   }
 
   if (currentRoute === 'about') {
