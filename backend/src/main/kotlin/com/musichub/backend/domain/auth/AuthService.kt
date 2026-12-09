@@ -13,6 +13,8 @@ import com.musichub.backend.global.security.JwtProvider
 import com.musichub.backend.global.security.TokenBlacklistService
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -49,6 +51,24 @@ class AuthService(
         GoogleIdTokenVerifier.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance())
             .setAudience(Collections.singletonList(googleClientId))
             .build()
+    }
+
+    @EventListener(ApplicationReadyEvent::class)
+    fun warmUpGoogleVerifier() {
+        if (googleClientId.isBlank() || googleClientId.startsWith("your-")) {
+            return
+        }
+        Thread({
+            runCatching {
+                verifier.publicKeysManager.refresh()
+                log.debug("Google OIDC public keys warmed up successfully")
+            }.onFailure { e ->
+                log.debug("Google OIDC public key warmup skipped or failed: {}", e.message)
+            }
+        }, "google-oidc-warmup").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     @Transactional(readOnly = true)
