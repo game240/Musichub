@@ -30,6 +30,7 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, o
   const navLinks = [
     { label: '문제점', href: '#problem' },
     { label: '해결책', href: '#solution' },
+    { label: '오디오 편집', href: '#audio-editor' },
     { label: '이용 방법', href: '#how-it-works' },
     { label: '자주 묻는 질문', href: '#faq' },
   ];
@@ -79,7 +80,7 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, o
           </a>
 
           {/* Desktop Navigation Links (with tablet-friendly gaps) */}
-          <nav className="hidden md:flex items-center md:gap-4 lg:gap-6 text-xs text-neutral-400">
+          <nav className="hidden md:flex items-center md:gap-3 lg:gap-6 text-xs text-neutral-400">
             {navLinks.map((link) => (
               <a
                 key={link.href}
