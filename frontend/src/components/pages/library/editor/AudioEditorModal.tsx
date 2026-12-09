@@ -13,10 +13,11 @@ import type { MusicFileDto } from '../../../../types/music';
 import { usePlayerStore } from '../../../../stores/playerStore';
 import { useTagSyncStore } from '../../../../stores/tagSyncStore';
 import { formatBytes } from '../../../../utils/formatBytes';
-import { WaveformTrimmer } from './WaveformTrimmer';
-import { VolumeControls } from './VolumeControls';
-import { useAudioPreview } from './useAudioPreview';
-import { extractApiErrorMessage, formatMsToPreciseTime } from './timeFormat';
+import { WaveformTrimmer } from '../../../organisms/audio-editor/WaveformTrimmer';
+import { VolumeControls } from '../../../organisms/audio-editor/VolumeControls';
+import { useAudioPreview } from '../../../organisms/audio-editor/useAudioPreview';
+import { formatMsToPreciseTime } from '../../../organisms/audio-editor/timeFormat';
+import { extractApiErrorMessage } from './timeFormat';
 
 export interface AudioEditorModalProps {
   isOpen: boolean;

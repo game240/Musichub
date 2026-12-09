@@ -1,6 +1,6 @@
 import React from 'react';
 import { RotateCcw, Volume2 } from 'lucide-react';
-import { Slider } from '../../../atoms/Slider';
+import { Slider } from '../../atoms/Slider';
 import { dbToPercent, formatDbLabel } from './timeFormat';
 
 export interface VolumeControlsProps {
