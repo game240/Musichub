@@ -320,9 +320,11 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
   return (
     <div className="space-y-3">
       {/* Zoom Toolbar */}
-      <div className="flex items-center justify-between text-[11px] text-neutral-400">
-        <span>파형을 클릭해 이동하거나 핸들을 드래그해 구간을 조절하세요</span>
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-400">
+        <span className="break-keep">
+          파형을 클릭해 이동하거나 핸들을 드래그해 구간을 조절하세요
+        </span>
+        <div className="flex items-center gap-1 shrink-0">
           <ZoomIn className="w-3.5 h-3.5 text-neutral-500 mr-0.5" />
           {ZOOM_LEVELS.map((level) => (
             <button
@@ -401,9 +403,9 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
       </div>
 
       {/* Time Inputs (with 0.1s nudge) & Live Timeline */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 items-center gap-2.5 text-xs">
-        <div className="order-2 sm:order-1 flex items-center gap-1.5 justify-start">
-          <label className="text-neutral-400">시작</label>
+      <div className="grid grid-cols-2 sm:grid-cols-3 items-center gap-2 sm:gap-2.5 text-[11px] sm:text-xs">
+        <div className="order-2 sm:order-1 flex items-center gap-1 sm:gap-1.5 justify-start">
+          <label className="text-neutral-400 shrink-0">시작</label>
           <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
             <button
               type="button"
@@ -431,7 +433,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
                   e.currentTarget.blur();
                 }
               }}
-              className="w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              className="w-13 sm:w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
               aria-label="시작 시간"
             />
             <button
@@ -448,15 +450,15 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
         </div>
 
         <div className="order-1 sm:order-2 col-span-2 sm:col-span-1 flex items-center justify-center">
-          <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-neutral-300 font-medium font-mono tabular-nums">
+          <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-neutral-300 font-medium font-mono tabular-nums whitespace-nowrap">
             <span className="text-white">{formatMsToPreciseTime(currentMs)}</span>
             <span className="text-neutral-500 mx-1">/</span>
             <span className="text-neutral-400">{formatMsToPreciseTime(durationMs)}</span>
           </span>
         </div>
 
-        <div className="order-3 flex items-center gap-1.5 justify-end">
-          <label className="text-neutral-400">종료</label>
+        <div className="order-3 flex items-center gap-1 sm:gap-1.5 justify-end">
+          <label className="text-neutral-400 shrink-0">종료</label>
           <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
             <button
               type="button"
@@ -484,7 +486,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
                   e.currentTarget.blur();
                 }
               }}
-              className="w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              className="w-13 sm:w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
               aria-label="종료 시간"
             />
             <button
