@@ -40,7 +40,7 @@ interface AuthState {
   setAuth: (user: UserDto, token: string) => void;
   updateStorageUsage: (deltaBytes: number) => void;
   clearAuth: () => void;
-  checkAuthSession: () => Promise<boolean>;
+  checkAuthSession: (options?: { forceRefresh?: boolean }) => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
@@ -54,7 +54,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
   return {
     user: null,
     isAuthenticated: false,
-    isLoading: true,
+    isLoading: hasAuthSessionHint(),
 
     setAuth: (user: UserDto, token: string) => {
       setAccessToken(token);
@@ -89,7 +89,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ user: null, isAuthenticated: false, isLoading: false });
     },
 
-    checkAuthSession: async () => {
+    checkAuthSession: async (options) => {
+      if (!hasAuthSessionHint() && !options?.forceRefresh) {
+        setAccessToken(null);
+        set({ user: null, isAuthenticated: false, isLoading: false });
+        return false;
+      }
+
       try {
         set({ isLoading: true });
         const response = await authApi.refresh();

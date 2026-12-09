@@ -63,4 +63,15 @@ class AuthControllerTest {
         assertNotNull(responseServlet.getHeader("Set-Cookie"))
         assertTrue(responseServlet.getHeader("Set-Cookie")!!.contains("refresh_token=refresh-token-456"))
     }
+
+    @Test
+    fun `refresh returns 401 when refresh_token cookie is missing or blank`() {
+        val responseServlet = MockHttpServletResponse()
+
+        val missingResponse = authController.refresh(null, "MockAgent", responseServlet)
+        val blankResponse = authController.refresh("   ", "MockAgent", responseServlet)
+
+        assertEquals(HttpStatus.UNAUTHORIZED, missingResponse.statusCode)
+        assertEquals(HttpStatus.UNAUTHORIZED, blankResponse.statusCode)
+    }
 }

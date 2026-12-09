@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseCookie
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
@@ -116,10 +117,13 @@ class AuthController(
 
     @PostMapping("/refresh")
     fun refresh(
-        @CookieValue(name = "refresh_token") refreshToken: String,
+        @CookieValue(name = "refresh_token", required = false) refreshToken: String?,
         @RequestHeader(value = "User-Agent", required = false) userAgent: String?,
         response: HttpServletResponse
     ): ResponseEntity<AuthResponse> {
+        if (refreshToken.isNullOrBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        }
         val result = authService.refresh(refreshToken, userAgent)
         setRefreshTokenCookie(response, result.refreshToken, Duration.ofDays(7))
         return ResponseEntity.ok(toAuthResponse(result))
