@@ -108,10 +108,11 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
           <button
             type="button"
             onClick={onBack}
+            aria-label="홈으로 돌아가기"
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">라이브러리로 돌아가기</span>
+            <span className="hidden sm:inline">홈으로 돌아가기</span>
           </button>
           <div className="h-4 w-[1px] bg-white/[0.08] hidden sm:block shrink-0" />
           <div className="flex items-center gap-2.5 min-w-0">
@@ -304,16 +305,16 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
 
           {/* Pagination Footer */}
           {totalPages > 1 ? (
-            <div className="border-t border-white/[0.08] px-4 py-3 flex items-center justify-between text-xs text-neutral-400 bg-white/[0.01]">
-              <span>
-                페이지 {page + 1} / {totalPages} (총 {totalElements}명)
+            <div className="border-t border-white/[0.08] px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-400 bg-white/[0.01]">
+              <span className="whitespace-nowrap">
+                페이지 {page + 1} / {totalPages} (총 {totalElements.toLocaleString()}명)
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={page <= 0 || isLoading}
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
                 >
                   이전
                 </button>
@@ -321,7 +322,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
                   type="button"
                   disabled={page >= totalPages - 1 || isLoading}
                   onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                  className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
                 >
                   다음
                 </button>
