@@ -394,12 +394,19 @@ const AppContent: React.FC = () => {
     );
   }
 
-  if (currentRoute === 'admin-users' && user?.role === 'ADMIN') {
-    return (
-      <Suspense fallback={<FullScreenFallback />}>
-        <AdminUsersPage onBack={navigateBack} />
-      </Suspense>
-    );
+  if (currentRoute === 'admin-users') {
+    if (user?.role === 'ADMIN') {
+      return (
+        <Suspense fallback={<FullScreenFallback />}>
+          <AdminUsersPage onBack={navigateBack} />
+        </Suspense>
+      );
+    }
+    // Stealth 404 behavior: unauthorized users are redirected to /
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
+    setCurrentRoute(null);
   }
 
   if (currentRoute === 'extractions') {
