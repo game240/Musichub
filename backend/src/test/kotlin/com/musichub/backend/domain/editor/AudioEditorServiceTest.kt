@@ -381,4 +381,45 @@ class AudioEditorServiceTest {
             audioEditorService.validateAgainstSourceDuration(request, 60_000L)
         }
     }
+
+    @Test
+    fun `getPreviewUrl returns presigned url without downloading audio or incrementing playCount`() {
+        val user = User(id = 1L, providerId = "p", email = "user@test.com")
+        val musicFile = MusicFile(
+            id = 10L,
+            user = user,
+            storageKey = "users/1/audio/orig.mp3",
+            fileName = "song.mp3",
+            fileSize = 1000L,
+            durationMs = 120_000L,
+            playCount = 3
+        )
+
+        given(musicFileRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(musicFile))
+        given(storageService.generatePresignedGetUrl("users/1/audio/orig.mp3"))
+            .willReturn("https://r2.example.com/orig.mp3")
+
+        val preview = audioEditorService.getPreviewUrl(1L, 10L)
+
+        assertEquals(10L, preview.musicFileId)
+        assertEquals(120_000L, preview.durationMs)
+        assertEquals("https://r2.example.com/orig.mp3", preview.previewUrl)
+        assertEquals(3, musicFile.playCount)
+        verify(storageService, never()).getObject("users/1/audio/orig.mp3")
+    }
+
+    @Test
+    fun `getPreviewUrl rejects when presigned rate limit exceeded`() {
+        given(
+            rateLimiterService.tryAcquire(
+                Mockito.anyString(),
+                Mockito.anyLong(),
+                anyDuration()
+            )
+        ).willReturn(false)
+
+        assertThrows(RateLimitExceededException::class.java) {
+            audioEditorService.getPreviewUrl(1L, 10L)
+        }
+    }
 }

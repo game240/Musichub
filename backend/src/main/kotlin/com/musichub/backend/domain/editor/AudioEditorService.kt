@@ -41,6 +41,12 @@ enum class AudioEditJobStatus {
     FAILED
 }
 
+data class AudioPreviewResponse(
+    val musicFileId: Long,
+    val durationMs: Long?,
+    val previewUrl: String
+)
+
 data class WaveformResponse(
     val musicFileId: Long,
     val durationMs: Long,
@@ -178,6 +184,31 @@ class AudioEditorService(
         private const val MAX_FADE_MS = 5000L
         private const val EDIT_RATE_LIMIT_MAX = 15L
         private val EDIT_RATE_LIMIT_WINDOW = Duration.ofMinutes(10)
+        private const val PRESIGNED_RATE_LIMIT_KEY_PREFIX = "ratelimit:presigned:"
+        private const val PRESIGNED_RATE_LIMIT_MAX = 120L
+        private val PRESIGNED_RATE_LIMIT_WINDOW = Duration.ofMinutes(1)
+    }
+
+    fun getPreviewUrl(userId: Long, musicFileId: Long): AudioPreviewResponse {
+        val allowed = rateLimiterService.tryAcquire(
+            key = "$PRESIGNED_RATE_LIMIT_KEY_PREFIX$userId",
+            maxRequests = PRESIGNED_RATE_LIMIT_MAX,
+            window = PRESIGNED_RATE_LIMIT_WINDOW
+        )
+        if (!allowed) {
+            throw RateLimitExceededException("요청 횟수 제한(분당 ${PRESIGNED_RATE_LIMIT_MAX}회)을 초과했습니다. 잠시 후 다시 시도해 주세요.")
+        }
+
+        val musicFile = musicFileRepository.findByIdAndUserId(musicFileId, userId)
+            .filter { it.status == MusicFileStatus.ACTIVE }
+            .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
+
+        val previewUrl = storageService.generatePresignedGetUrl(musicFile.storageKey)
+        return AudioPreviewResponse(
+            musicFileId = musicFile.id,
+            durationMs = musicFile.durationMs,
+            previewUrl = previewUrl
+        )
     }
 
     fun getWaveform(userId: Long, musicFileId: Long, samples: Int = DEFAULT_WAVEFORM_SAMPLES): WaveformResponse {

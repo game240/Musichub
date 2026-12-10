@@ -4,6 +4,12 @@ export type AudioEditSaveMode = 'OVERWRITE' | 'COPY';
 
 export type AudioEditJobStatus = 'UPLOADING' | 'COMPLETED' | 'FAILED';
 
+export interface AudioPreviewResponse {
+  musicFileId: number;
+  durationMs: number | null;
+  previewUrl: string;
+}
+
 export interface WaveformResponse {
   musicFileId: number;
   durationMs: number;

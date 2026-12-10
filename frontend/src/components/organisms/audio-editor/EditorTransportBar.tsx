@@ -12,6 +12,7 @@ export interface EditorTransportBarProps {
   resetLabel?: string;
   resetTitle?: string;
   disabled?: boolean;
+  playbackDisabled?: boolean;
   playButtonTitle?: string;
   onTogglePlay: () => void;
   onToggleLoop: () => void;
@@ -27,11 +28,14 @@ export const EditorTransportBar: React.FC<EditorTransportBarProps> = ({
   resetLabel = '초기화',
   resetTitle = '편집 내용 초기화',
   disabled = false,
+  playbackDisabled = false,
   playButtonTitle,
   onTogglePlay,
   onToggleLoop,
   onReset,
 }) => {
+  const isPlaybackDisabled = disabled || playbackDisabled;
+
   return (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
       {/* Playback Controls */}
@@ -40,7 +44,7 @@ export const EditorTransportBar: React.FC<EditorTransportBarProps> = ({
           type="button"
           variant="primary"
           size="sm"
-          disabled={disabled}
+          disabled={isPlaybackDisabled}
           title={playButtonTitle}
           onClick={onTogglePlay}
           className="flex-1 sm:flex-initial whitespace-nowrap"
@@ -60,9 +64,11 @@ export const EditorTransportBar: React.FC<EditorTransportBarProps> = ({
 
         <button
           type="button"
-          disabled={disabled}
+          disabled={isPlaybackDisabled}
           onClick={onToggleLoop}
-          className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors shrink-0 whitespace-nowrap ${
+            isPlaybackDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+          } ${
             isLooping
               ? 'bg-[#5e6ad2]/20 border-[#5e6ad2]/50 text-[#a5aeff]'
               : 'bg-white/[0.04] border-white/[0.08] text-neutral-400 hover:text-white'
