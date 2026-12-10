@@ -103,31 +103,31 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
   return (
     <div className="min-h-screen bg-[#08090a] text-neutral-100 flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-[#08090a]/80 backdrop-blur-md border-b border-white/[0.08] px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <header className="sticky top-0 z-30 bg-[#08090a]/80 backdrop-blur-md border-b border-white/[0.08] px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>라이브러리로 돌아가기</span>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">라이브러리로 돌아가기</span>
           </button>
-          <div className="h-4 w-[1px] bg-white/[0.08]" />
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 flex items-center justify-center text-[#8590ea]">
+          <div className="h-4 w-[1px] bg-white/[0.08] hidden sm:block shrink-0" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 flex items-center justify-center text-[#8590ea] shrink-0">
               <Shield className="w-4 h-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold text-neutral-100 tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-sm font-semibold text-neutral-100 tracking-tight whitespace-nowrap">
                   사용자 관리
                 </h1>
-                <span className="text-[10px] font-bold tracking-wider px-1.5 py-0.2 bg-[#5e6ad2]/20 text-[#8590ea] border border-[#5e6ad2]/30 rounded">
+                <span className="text-[10px] font-bold tracking-wider px-1.5 py-0.5 bg-[#5e6ad2]/20 text-[#8590ea] border border-[#5e6ad2]/30 rounded whitespace-nowrap shrink-0">
                   ADMIN CONSOLE
                 </span>
               </div>
-              <p className="text-[11px] text-neutral-400">
+              <p className="text-[11px] text-neutral-400 truncate hidden sm:block">
                 등록된 사용자 목록 조회 및 역할(Role) 권한을 관리합니다.
               </p>
             </div>
@@ -138,17 +138,20 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
           type="button"
           onClick={() => refetch()}
           disabled={isLoading || isFetching}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-neutral-400 hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+          aria-label="새로고침"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs text-neutral-400 hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#5e6ad2]' : ''}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 shrink-0 ${isFetching ? 'animate-spin text-[#5e6ad2]' : ''}`}
+          />
           <span className="hidden sm:inline">새로고침</span>
         </button>
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 flex flex-col gap-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 flex flex-col gap-5 sm:gap-6">
         {/* Search & Stats Bar */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
           <div className="w-full sm:w-80">
             <SearchInput
               value={searchQuery}
@@ -157,8 +160,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-neutral-400">
-            <Users className="w-4 h-4 text-neutral-500" />
+          <div className="flex items-center gap-2 text-xs text-neutral-400 whitespace-nowrap shrink-0">
+            <Users className="w-4 h-4 text-neutral-500 shrink-0" />
             <span>총 {totalElements.toLocaleString()}명의 사용자</span>
           </div>
         </div>
@@ -166,16 +169,16 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
         {/* User Table Container */}
         <div className="bg-[#0f1011] border border-white/[0.08] rounded-2xl overflow-hidden shadow-2xl flex flex-col">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[820px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-white/[0.08] bg-white/[0.02] text-[11px] font-medium text-neutral-400 tracking-wider">
-                  <th className="py-3 px-4">사용자</th>
-                  <th className="py-3 px-4">가입 수단</th>
-                  <th className="py-3 px-4">권한 상태</th>
-                  <th className="py-3 px-4">보관 용량</th>
-                  <th className="py-3 px-4">곡 수</th>
-                  <th className="py-3 px-4">가입 일자</th>
-                  <th className="py-3 px-4 text-right">권한 변경</th>
+                  <th className="py-3 px-4 whitespace-nowrap min-w-[220px]">사용자</th>
+                  <th className="py-3 px-4 whitespace-nowrap">가입 수단</th>
+                  <th className="py-3 px-4 whitespace-nowrap">권한 상태</th>
+                  <th className="py-3 px-4 whitespace-nowrap">보관 용량</th>
+                  <th className="py-3 px-4 whitespace-nowrap">곡 수</th>
+                  <th className="py-3 px-4 whitespace-nowrap">가입 일자</th>
+                  <th className="py-3 px-4 text-right whitespace-nowrap">권한 변경</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04] text-xs">
@@ -215,8 +218,8 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
                         }`}
                       >
                         {/* User Profile & Email */}
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3">
+                        <td className="py-3 px-4 max-w-[280px]">
+                          <div className="flex items-center gap-3 min-w-0">
                             {targetUser.profileImageUrl ? (
                               <img
                                 src={targetUser.profileImageUrl}
@@ -229,12 +232,12 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
                               </div>
                             )}
                             <div className="flex flex-col min-w-0">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
                                 <span className="font-semibold text-neutral-100 truncate">
                                   {targetUser.displayName || '이름 없음'}
                                 </span>
                                 {isSelf ? (
-                                  <span className="text-[10px] bg-[#5e6ad2]/20 text-[#8590ea] px-1.5 py-0.2 rounded font-medium">
+                                  <span className="text-[10px] bg-[#5e6ad2]/20 text-[#8590ea] px-1.5 py-0.5 rounded font-medium shrink-0 whitespace-nowrap">
                                     나
                                   </span>
                                 ) : null}
@@ -247,43 +250,43 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
                         </td>
 
                         {/* Auth Provider */}
-                        <td className="py-3 px-4">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium tracking-wide uppercase bg-white/[0.04] text-neutral-300 border border-white/[0.06]">
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium tracking-wide uppercase bg-white/[0.04] text-neutral-300 border border-white/[0.06] whitespace-nowrap">
                             {targetUser.authProvider}
                           </span>
                         </td>
 
                         {/* Role Badge */}
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 whitespace-nowrap">
                           <UserRoleBadge role={targetUser.role} />
                         </td>
 
                         {/* Storage Used */}
-                        <td className="py-3 px-4 text-neutral-300">
+                        <td className="py-3 px-4 text-neutral-300 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
-                            <HardDrive className="w-3.5 h-3.5 text-neutral-500" />
+                            <HardDrive className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
                             <span>{formatBytes(targetUser.storageUsedBytes)}</span>
                           </div>
                         </td>
 
                         {/* Track Count */}
-                        <td className="py-3 px-4 text-neutral-300">
+                        <td className="py-3 px-4 text-neutral-300 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
-                            <Music className="w-3.5 h-3.5 text-neutral-500" />
+                            <Music className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
                             <span>{targetUser.trackCount.toLocaleString()} 곡</span>
                           </div>
                         </td>
 
                         {/* Created At */}
-                        <td className="py-3 px-4 text-neutral-400">
+                        <td className="py-3 px-4 text-neutral-400 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-neutral-500" />
+                            <Calendar className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
                             <span>{formatDate(targetUser.createdAt)}</span>
                           </div>
                         </td>
 
                         {/* Role Change Action */}
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
                           <UserRoleSelect
                             currentRole={targetUser.role}
                             isSelf={isSelf}
