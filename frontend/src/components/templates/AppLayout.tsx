@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Disc3, Menu } from 'lucide-react';
-import { ToastContainer } from '../organisms/ToastContainer';
 
 export interface AppLayoutProps {
   children: React.ReactNode;
@@ -65,8 +64,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
   return (
     <div className="flex min-h-screen bg-[#08090a] text-neutral-100 antialiased selection:bg-[#5e6ad2]/30">
-      <ToastContainer />
-
       {/* Desktop Persistent Sidebar */}
       {sidebar && (
         <aside

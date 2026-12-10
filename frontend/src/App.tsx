@@ -8,6 +8,7 @@ import { AccountDropdown } from './components/organisms/AccountDropdown';
 import { AppSidebar } from './components/organisms/AppSidebar';
 import { Skeleton } from './components/atoms/Skeleton';
 import { TooltipProvider } from './components/atoms/Tooltip';
+import { ToastContainer } from './components/organisms/ToastContainer';
 import { HomePageSkeleton } from './components/pages/home/HomePageSkeleton';
 import { LibraryPageSkeleton } from './components/pages/library/LibraryPageSkeleton';
 import { PlaylistDetailSkeleton } from './components/pages/playlists/detail/PlaylistDetailSkeleton';
@@ -492,6 +493,7 @@ export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={150}>
+        <ToastContainer />
         <AppContent />
         <FloatingTagSyncWidget />
       </TooltipProvider>
