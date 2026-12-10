@@ -67,7 +67,8 @@ apiClient.interceptors.response.use(
       !originalRequest ||
       originalRequest.url?.includes('/auth/login') ||
       originalRequest.url?.includes('/auth/refresh') ||
-      originalRequest.url?.includes('/auth/google')
+      originalRequest.url?.includes('/auth/google') ||
+      originalRequest.url?.includes('/auth/logout')
     ) {
       return Promise.reject(error);
     }
