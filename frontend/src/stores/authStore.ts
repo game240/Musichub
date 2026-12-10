@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { UserDto } from '../types/auth';
-import { setAccessToken, registerLogoutHandler } from '../api/client';
-import { authApi } from '../api/authApi';
+import { getAccessToken, setAccessToken, registerLogoutHandler } from '../api/client';
+import { abortPendingLogout, authApi } from '../api/authApi';
 import { playbackApi } from '../api/playbackApi';
 import { usePlayerStore } from './playerStore';
 
@@ -57,6 +57,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     isLoading: hasAuthSessionHint(),
 
     setAuth: (user: UserDto, token: string) => {
+      abortPendingLogout();
       setAccessToken(token);
       setAuthSessionHint(true);
       set({ user, isAuthenticated: true, isLoading: false });
@@ -121,13 +122,11 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     logout: async () => {
-      try {
-        await authApi.logout();
-      } catch {
-        // Ignore network errors on logout
-      } finally {
-        get().clearAuth();
-      }
+      const accessToken = getAccessToken();
+      get().clearAuth();
+      void authApi.logout(accessToken).catch(() => {
+        // Ignore network errors or aborts on logout
+      });
     },
   };
 });
