@@ -8,6 +8,7 @@ import { AccountDropdown } from './components/organisms/AccountDropdown';
 import { AppSidebar } from './components/organisms/AppSidebar';
 import { Skeleton } from './components/atoms/Skeleton';
 import { TooltipProvider } from './components/atoms/Tooltip';
+import { ToastContainer } from './components/organisms/ToastContainer';
 import { HomePageSkeleton } from './components/pages/home/HomePageSkeleton';
 import { LibraryPageSkeleton } from './components/pages/library/LibraryPageSkeleton';
 import { PlaylistDetailSkeleton } from './components/pages/playlists/detail/PlaylistDetailSkeleton';
@@ -393,12 +394,19 @@ const AppContent: React.FC = () => {
     );
   }
 
-  if (currentRoute === 'admin-users' && user?.role === 'ADMIN') {
-    return (
-      <Suspense fallback={<FullScreenFallback />}>
-        <AdminUsersPage onBack={navigateBack} />
-      </Suspense>
-    );
+  if (currentRoute === 'admin-users') {
+    if (user?.role === 'ADMIN') {
+      return (
+        <Suspense fallback={<FullScreenFallback />}>
+          <AdminUsersPage onBack={navigateBack} />
+        </Suspense>
+      );
+    }
+    // Stealth 404 behavior: unauthorized users are redirected to /
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
+    setCurrentRoute(null);
   }
 
   if (currentRoute === 'extractions') {
@@ -492,6 +500,7 @@ export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={150}>
+        <ToastContainer />
         <AppContent />
         <FloatingTagSyncWidget />
       </TooltipProvider>

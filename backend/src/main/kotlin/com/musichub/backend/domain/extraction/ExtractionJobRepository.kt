@@ -36,7 +36,7 @@ interface ExtractionJobRepository : JpaRepository<ExtractionJob, Long> {
     @Query("SELECT j FROM ExtractionJob j LEFT JOIN FETCH j.musicFile WHERE j.user.id = :userId ORDER BY j.createdAt DESC")
     fun findAllByUserIdOrderByCreatedAtDesc(@Param("userId") userId: Long): List<ExtractionJob>
 
-    @Query("SELECT j FROM ExtractionJob j WHERE j.user.id = :userId AND j.status IN :statuses ORDER BY j.createdAt DESC")
+    @Query("SELECT j FROM ExtractionJob j LEFT JOIN FETCH j.musicFile WHERE j.user.id = :userId AND j.status IN :statuses ORDER BY j.createdAt DESC")
     fun findActiveByUserIdOrderByCreatedAtDesc(
         @Param("userId") userId: Long,
         @Param("statuses") statuses: Collection<ExtractionJobStatus>
