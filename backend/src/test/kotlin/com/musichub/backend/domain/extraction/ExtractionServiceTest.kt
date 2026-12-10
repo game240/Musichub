@@ -20,6 +20,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
 import org.springframework.transaction.annotation.Transactional
 import java.io.File
 import java.time.Instant
@@ -271,6 +272,25 @@ class ExtractionServiceTest {
             assertTrue(
                 method.isAnnotationPresent(Transactional::class.java),
                 "${method.name} must be annotated with @Transactional"
+            )
+        }
+    }
+
+    @Test
+    @DisplayName("ExtractionJobRepository 목록 조회 쿼리는 musicFile을 LEFT JOIN FETCH 한다")
+    fun `extractionJobRepository list queries fetch join musicFile`() {
+        val listMethodNames = listOf(
+            "findAllByUserIdOrderByCreatedAtDesc",
+            "findActiveByUserIdOrderByCreatedAtDesc"
+        )
+        listMethodNames.forEach { methodName ->
+            val method = ExtractionJobRepository::class.java.declaredMethods
+                .first { it.name == methodName }
+            val query = method.getAnnotation(Query::class.java)
+            assertNotNull(query, "$methodName must be annotated with @Query")
+            assertTrue(
+                query.value.contains("LEFT JOIN FETCH j.musicFile", ignoreCase = true),
+                "$methodName query must include LEFT JOIN FETCH j.musicFile"
             )
         }
     }
