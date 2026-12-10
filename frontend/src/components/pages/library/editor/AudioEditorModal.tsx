@@ -5,7 +5,6 @@ import { Modal } from '../../../organisms/Modal';
 import { ConfirmDialog } from '../../../organisms/ConfirmDialog';
 import { Button } from '../../../atoms/Button';
 import { Input } from '../../../atoms/Input';
-import { Spinner } from '../../../atoms/Spinner';
 import { TrackArtwork } from '../../../molecules/TrackArtwork';
 import { audioEditorApi } from '../../../../api/audioEditorApi';
 import type { AudioEditSaveMode } from '../../../../types/audioEditor';
@@ -13,7 +12,10 @@ import type { MusicFileDto } from '../../../../types/music';
 import { usePlayerStore } from '../../../../stores/playerStore';
 import { useTagSyncStore } from '../../../../stores/tagSyncStore';
 import { formatBytes } from '../../../../utils/formatBytes';
-import { WaveformTrimmer } from '../../../organisms/audio-editor/WaveformTrimmer';
+import {
+  WaveformTrimmer,
+  type WaveformStatus,
+} from '../../../organisms/audio-editor/WaveformTrimmer';
 import { VolumeControls } from '../../../organisms/audio-editor/VolumeControls';
 import { EditorTransportBar } from '../../../organisms/audio-editor/EditorTransportBar';
 import { useAudioPreview } from '../../../organisms/audio-editor/useAudioPreview';
@@ -48,6 +50,17 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
   const volume = usePlayerStore((s) => s.volume);
 
   const {
+    data: previewData,
+    isLoading: isPreviewLoading,
+    isError: isPreviewError,
+  } = useQuery({
+    queryKey: ['audio-preview', track.id],
+    queryFn: () => audioEditorApi.getPreview(track.id),
+    staleTime: 1000 * 60 * 5,
+    retry: 1,
+  });
+
+  const {
     data: waveform,
     isLoading: isWaveformLoading,
     isError: isWaveformError,
@@ -60,7 +73,13 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
     retry: 1,
   });
 
-  const durationMs = waveform?.durationMs ?? track.durationMs ?? 0;
+  const durationMs = waveform?.durationMs ?? previewData?.durationMs ?? track.durationMs ?? 0;
+  const previewUrl = previewData?.previewUrl ?? waveform?.previewUrl ?? null;
+  const waveformStatus: WaveformStatus = isWaveformLoading
+    ? 'loading'
+    : isWaveformError || !waveform
+      ? 'error'
+      : 'ready';
 
   const [trimStartMs, setTrimStartMs] = useState<number | null>(null);
   const [trimEndMs, setTrimEndMs] = useState<number | null>(null);
@@ -77,7 +96,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const preview = useAudioPreview({
-    previewUrl: waveform?.previewUrl ?? null,
+    previewUrl,
     startMs,
     endMs,
     gainDb,
@@ -88,7 +107,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
 
   const { togglePlay } = preview;
   useEffect(() => {
-    if (!waveform || isSaving || isOverwriteConfirmOpen) {
+    if (!previewUrl || isSaving || isOverwriteConfirmOpen) {
       return;
     }
 
@@ -114,7 +133,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [waveform, isSaving, isOverwriteConfirmOpen, togglePlay]);
+  }, [previewUrl, isSaving, isOverwriteConfirmOpen, togglePlay]);
 
   const selectionDurationMs = Math.max(0, endMs - startMs);
 
@@ -140,9 +159,15 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
     setFadeOutMs(Math.min(nextFadeOut, maxAllowed));
   };
 
+  const handleTrimReset = () => {
+    setTrimStartMs(null);
+    setTrimEndMs(null);
+    preview.seekToMs(0);
+  };
+
   const handleResetAll = () => {
-    setTrimStartMs(0);
-    setTrimEndMs(durationMs);
+    setTrimStartMs(null);
+    setTrimEndMs(null);
     setGainDb(0);
     setFadeInMs(0);
     setFadeOutMs(0);
@@ -264,126 +289,128 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
         </div>
       ) : null}
 
-      {/* Waveform Loading / Error / Editor */}
-      {isWaveformLoading ? (
-        <div className="h-44 rounded-xl bg-[#08090a] border border-white/[0.08] flex flex-col items-center justify-center gap-3">
-          <Spinner size="md" className="text-[#8590ea]" />
-          <p className="text-xs text-neutral-400">오디오 파형을 분석하고 있습니다...</p>
-        </div>
-      ) : isWaveformError || !waveform ? (
-        <div className="h-44 rounded-xl bg-[#08090a] border border-red-500/20 flex flex-col items-center justify-center gap-3 p-4 text-center">
-          <p className="text-xs text-red-400">
-            {extractApiErrorMessage(waveformError, '파형 데이터를 불러오지 못했습니다.')}
-          </p>
-          <Button type="button" variant="secondary" size="sm" onClick={() => refetchWaveform()}>
-            다시 시도
-          </Button>
-        </div>
-      ) : (
-        <>
-          <WaveformTrimmer
-            peaks={waveform.peaks}
-            durationMs={durationMs}
-            startMs={startMs}
-            endMs={endMs}
-            currentMs={preview.currentMs}
-            fadeInMs={fadeInMs}
-            fadeOutMs={fadeOutMs}
-            disabled={isSaving}
-            onRangeChange={handleRangeChange}
-            onSeekMs={preview.seekToMs}
-          />
+      {/* Waveform Trimmer (only canvas & zoom wait on waveform analysis) */}
+      <WaveformTrimmer
+        peaks={waveform?.peaks ?? []}
+        durationMs={durationMs}
+        startMs={startMs}
+        endMs={endMs}
+        currentMs={preview.currentMs}
+        fadeInMs={fadeInMs}
+        fadeOutMs={fadeOutMs}
+        disabled={isSaving}
+        waveformStatus={waveformStatus}
+        waveformErrorMessage={
+          isWaveformError
+            ? extractApiErrorMessage(waveformError, '파형 데이터를 불러오지 못했습니다.')
+            : null
+        }
+        onRetryWaveform={() => {
+          void refetchWaveform();
+        }}
+        onRangeChange={handleRangeChange}
+        onSeekMs={preview.seekToMs}
+      />
 
-          {/* Preview Transport Bar */}
-          <EditorTransportBar
-            isPlaying={preview.isPlaying}
-            isLooping={preview.isLooping}
-            selectionDurationMs={selectionDurationMs}
-            durationMs={durationMs}
-            showReset={isTrimmed}
-            resetLabel="구간 초기화"
-            resetTitle="선택 구간을 전체로 되돌리기"
-            disabled={isSaving}
-            playButtonTitle="재생 / 일시정지 (Space)"
-            onTogglePlay={() => void preview.togglePlay()}
-            onToggleLoop={preview.toggleLoop}
-            onReset={() => handleRangeChange(0, durationMs)}
-          />
+      {/* Preview Transport Bar */}
+      <EditorTransportBar
+        isPlaying={preview.isPlaying}
+        isLooping={preview.isLooping}
+        selectionDurationMs={selectionDurationMs}
+        durationMs={durationMs}
+        showReset={isTrimmed}
+        resetLabel="구간 초기화"
+        resetTitle="선택 구간을 전체로 되돌리기"
+        disabled={isSaving}
+        playbackDisabled={!previewUrl}
+        playButtonTitle={
+          previewUrl
+            ? '재생 / 일시정지 (Space)'
+            : isPreviewLoading
+              ? '미리듣기 오디오를 준비하고 있습니다...'
+              : '미리듣기 오디오를 불러올 수 없습니다'
+        }
+        onTogglePlay={() => void preview.togglePlay()}
+        onToggleLoop={preview.toggleLoop}
+        onReset={handleTrimReset}
+      />
 
-          {preview.previewError ? (
-            <p className="text-[11px] text-amber-400 px-1">{preview.previewError}</p>
-          ) : !preview.isBoostSupported && gainDb > 0 ? (
-            <p className="text-[11px] text-neutral-400 px-1">
-              브라우저 미리듣기 환경 제한으로 +dB 증폭은 저장 시 최종 오디오에 정확히 반영됩니다.
+      {!previewUrl && isPreviewError && !isPreviewLoading ? (
+        <p className="text-[11px] text-amber-400 px-1">
+          미리듣기 오디오를 불러오지 못했습니다. 구간·음량 조절 및 저장은 계속 사용할 수 있습니다.
+        </p>
+      ) : preview.previewError ? (
+        <p className="text-[11px] text-amber-400 px-1">{preview.previewError}</p>
+      ) : !preview.isBoostSupported && gainDb > 0 ? (
+        <p className="text-[11px] text-neutral-400 px-1">
+          브라우저 미리듣기 환경 제한으로 +dB 증폭은 저장 시 최종 오디오에 정확히 반영됩니다.
+        </p>
+      ) : null}
+
+      <VolumeControls
+        gainDb={gainDb}
+        fadeInMs={fadeInMs}
+        fadeOutMs={fadeOutMs}
+        maxFadeInMs={Math.max(0, selectionDurationMs - fadeOutMs)}
+        maxFadeOutMs={Math.max(0, selectionDurationMs - fadeInMs)}
+        disabled={isSaving}
+        onGainChange={setGainDb}
+        onFadeInChange={handleFadeInChange}
+        onFadeOutChange={handleFadeOutChange}
+      />
+
+      {/* Save Mode Options */}
+      <div className="rounded-xl bg-white/[0.02] border border-white/[0.08] p-4 space-y-3">
+        <span className="block text-xs font-semibold text-neutral-200">저장 방식</span>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => setSaveMode('COPY')}
+            className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              saveMode === 'COPY'
+                ? 'bg-[#5e6ad2]/15 border-[#5e6ad2]/60 text-white'
+                : 'bg-white/[0.02] border-white/[0.08] text-neutral-400 hover:bg-white/[0.04]'
+            }`}
+          >
+            <p className="text-xs font-semibold">새 음원으로 저장 (사본)</p>
+            <p className="text-[11px] text-neutral-400 mt-0.5">
+              원본을 유지하고 편집된 곡을 추가합니다.
             </p>
-          ) : null}
+          </button>
 
-          <VolumeControls
-            gainDb={gainDb}
-            fadeInMs={fadeInMs}
-            fadeOutMs={fadeOutMs}
-            maxFadeInMs={Math.max(0, selectionDurationMs - fadeOutMs)}
-            maxFadeOutMs={Math.max(0, selectionDurationMs - fadeInMs)}
+          <button
+            type="button"
             disabled={isSaving}
-            onGainChange={setGainDb}
-            onFadeInChange={handleFadeInChange}
-            onFadeOutChange={handleFadeOutChange}
-          />
+            onClick={() => setSaveMode('OVERWRITE')}
+            className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              saveMode === 'OVERWRITE'
+                ? 'bg-[#5e6ad2]/15 border-[#5e6ad2]/60 text-white'
+                : 'bg-white/[0.02] border-white/[0.08] text-neutral-400 hover:bg-white/[0.04]'
+            }`}
+          >
+            <p className="text-xs font-semibold">원본 덮어쓰기</p>
+            <p className="text-[11px] text-neutral-400 mt-0.5">
+              기존 곡과 플레이리스트를 유지한 채 교체합니다.
+            </p>
+          </button>
+        </div>
 
-          {/* Save Mode Options */}
-          <div className="rounded-xl bg-white/[0.02] border border-white/[0.08] p-4 space-y-3">
-            <span className="block text-xs font-semibold text-neutral-200">저장 방식</span>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => setSaveMode('COPY')}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  saveMode === 'COPY'
-                    ? 'bg-[#5e6ad2]/15 border-[#5e6ad2]/60 text-white'
-                    : 'bg-white/[0.02] border-white/[0.08] text-neutral-400 hover:bg-white/[0.04]'
-                }`}
-              >
-                <p className="text-xs font-semibold">새 음원으로 저장 (사본)</p>
-                <p className="text-[11px] text-neutral-400 mt-0.5">
-                  원본을 유지하고 편집된 곡을 추가합니다.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => setSaveMode('OVERWRITE')}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  saveMode === 'OVERWRITE'
-                    ? 'bg-[#5e6ad2]/15 border-[#5e6ad2]/60 text-white'
-                    : 'bg-white/[0.02] border-white/[0.08] text-neutral-400 hover:bg-white/[0.04]'
-                }`}
-              >
-                <p className="text-xs font-semibold">원본 덮어쓰기</p>
-                <p className="text-[11px] text-neutral-400 mt-0.5">
-                  기존 곡과 플레이리스트를 유지한 채 교체합니다.
-                </p>
-              </button>
-            </div>
-
-            {saveMode === 'COPY' ? (
-              <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                  사본 곡 제목
-                </label>
-                <Input
-                  value={copyTitle}
-                  onChange={(e) => setCopyTitle(e.target.value)}
-                  placeholder="저장할 곡 제목을 입력하세요"
-                  disabled={isSaving}
-                />
-              </div>
-            ) : null}
+        {saveMode === 'COPY' ? (
+          <div>
+            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+              사본 곡 제목
+            </label>
+            <Input
+              value={copyTitle}
+              onChange={(e) => setCopyTitle(e.target.value)}
+              placeholder="저장할 곡 제목을 입력하세요"
+              disabled={isSaving}
+            />
           </div>
-        </>
-      )}
+        ) : null}
+      </div>
 
       {/* Footer */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.08]">
@@ -391,7 +418,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={isSaving || isWaveformLoading || !waveform}
+          disabled={isSaving || durationMs <= 0}
           onClick={handleResetAll}
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -406,7 +433,7 @@ const AudioEditorContent: React.FC<AudioEditorContentProps> = ({
             type="submit"
             variant="primary"
             isLoading={isSaving}
-            disabled={isWaveformLoading || isWaveformError || !waveform || isSyncingTags}
+            disabled={durationMs <= 0 || isSyncingTags}
           >
             {saveMode === 'OVERWRITE' ? '원본 덮어쓰기' : '사본으로 저장'}
           </Button>

@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Minus, Plus, ZoomIn } from 'lucide-react';
+import { AlertCircle, Minus, Plus, ZoomIn } from 'lucide-react';
+import { Button } from '../../atoms/Button';
+import { Skeleton } from '../../atoms/Skeleton';
+import { Spinner } from '../../atoms/Spinner';
 import { formatMsToPreciseTime, parseTimeToMs } from './timeFormat';
+
+export type WaveformStatus = 'ready' | 'loading' | 'error';
 
 export interface WaveformTrimmerProps {
   peaks: number[];
@@ -11,12 +16,19 @@ export interface WaveformTrimmerProps {
   fadeInMs: number;
   fadeOutMs: number;
   disabled?: boolean;
+  waveformStatus?: WaveformStatus;
+  waveformErrorMessage?: string | null;
+  onRetryWaveform?: () => void;
   onRangeChange: (startMs: number, endMs: number) => void;
   onSeekMs: (ms: number) => void;
 }
 
 const MIN_SELECTION_MS = 500;
 const ZOOM_LEVELS: (1 | 2 | 4)[] = [1, 2, 4];
+const SKELETON_BAR_HEIGHTS = [
+  22, 34, 48, 30, 56, 72, 44, 62, 78, 50, 36, 64, 82, 58, 42, 70, 86, 60, 38, 54, 76, 46, 66, 80,
+  52, 34, 60, 74, 48, 68, 84, 56, 40, 62, 78, 46, 32, 58, 72, 44, 64, 50, 36, 52, 40, 28, 38, 24,
+];
 type DragTarget = 'start' | 'end' | 'playhead' | null;
 
 export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
@@ -28,9 +40,14 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
   fadeInMs,
   fadeOutMs,
   disabled = false,
+  waveformStatus = 'ready',
+  waveformErrorMessage = null,
+  onRetryWaveform,
   onRangeChange,
   onSeekMs,
 }) => {
+  const isWaveformReady = waveformStatus === 'ready';
+  const isRangeDisabled = disabled || durationMs <= 0;
   const scrollRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -57,11 +74,11 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [zoom]);
+  }, [zoom, waveformStatus]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || canvasSize.width <= 0 || durationMs <= 0) {
+    if (!isWaveformReady || !canvas || canvasSize.width <= 0 || durationMs <= 0) {
       return;
     }
 
@@ -179,7 +196,17 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
     ctx.moveTo(playheadX, 4);
     ctx.lineTo(playheadX, height - 4);
     ctx.stroke();
-  }, [peaks, durationMs, startMs, endMs, currentMs, fadeInMs, fadeOutMs, canvasSize]);
+  }, [
+    isWaveformReady,
+    peaks,
+    durationMs,
+    startMs,
+    endMs,
+    currentMs,
+    fadeInMs,
+    fadeOutMs,
+    canvasSize,
+  ]);
 
   const pointerToMs = useCallback(
     (clientX: number): number => {
@@ -195,7 +222,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
   );
 
   const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (disabled || durationMs <= 0) {
+    if (disabled || !isWaveformReady || durationMs <= 0) {
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -210,7 +237,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
     e: React.PointerEvent<HTMLButtonElement>,
   ) => {
     e.stopPropagation();
-    if (disabled || durationMs <= 0) {
+    if (disabled || !isWaveformReady || durationMs <= 0) {
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -218,7 +245,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (!dragTarget || disabled || durationMs <= 0) {
+    if (!dragTarget || disabled || !isWaveformReady || durationMs <= 0) {
       return;
     }
     const ms = pointerToMs(e.clientX);
@@ -317,22 +344,29 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
   const startPercent = durationMs > 0 ? (startMs / durationMs) * 100 : 0;
   const endPercent = durationMs > 0 ? (endMs / durationMs) * 100 : 100;
 
+  const toolbarHelperText =
+    waveformStatus === 'loading'
+      ? '파형 분석 중에도 아래 시간 입력과 음량·저장 옵션을 바로 수정할 수 있습니다'
+      : waveformStatus === 'error'
+        ? '파형을 불러오지 못했지만 시간 입력과 음량·저장 옵션은 그대로 사용할 수 있습니다'
+        : '파형을 클릭해 이동하거나 핸들을 드래그해 구간을 조절하세요';
+
   return (
     <div className="space-y-3">
       {/* Zoom Toolbar */}
       <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-        <span className="break-keep">
-          파형을 클릭해 이동하거나 핸들을 드래그해 구간을 조절하세요
-        </span>
+        <span className="break-keep">{toolbarHelperText}</span>
         <div className="flex items-center gap-1 shrink-0">
           <ZoomIn className="w-3.5 h-3.5 text-neutral-500 mr-0.5" />
           {ZOOM_LEVELS.map((level) => (
             <button
               key={level}
               type="button"
-              disabled={disabled}
+              disabled={disabled || !isWaveformReady}
               onClick={() => handleZoomChange(level)}
-              className={`px-2 py-0.5 rounded-md font-mono transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded-md font-mono transition-colors ${
+                disabled || !isWaveformReady ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+              } ${
                 zoom === level
                   ? 'bg-[#5e6ad2]/25 text-[#a5aeff] border border-[#5e6ad2]/40'
                   : 'bg-white/[0.03] text-neutral-400 border border-white/[0.06] hover:text-white'
@@ -344,62 +378,112 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
         </div>
       </div>
 
-      {/* Scrollable Zoomed Waveform Canvas + Interactive Trim Handles */}
-      <div className="relative rounded-xl overflow-hidden border border-white/[0.08] bg-[#08090a]">
-        <div ref={scrollRef} className="w-full overflow-x-auto">
-          <div
-            ref={containerRef}
-            onPointerDown={handleTrackPointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            style={{ width: `${zoom * 100}%` }}
-            className="relative h-32 min-w-full overflow-hidden select-none touch-none cursor-crosshair"
-          >
-            <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+      {/* Scrollable Zoomed Waveform Canvas / Skeleton / Error */}
+      <div
+        className={`relative rounded-xl overflow-hidden border bg-[#08090a] ${
+          waveformStatus === 'error' ? 'border-red-500/20' : 'border-white/[0.08]'
+        }`}
+      >
+        {waveformStatus === 'loading' ? (
+          <div className="relative h-32 w-full overflow-hidden">
+            {durationMs > 0 ? (
+              <div
+                className="absolute top-0 bottom-0 bg-[#5e6ad2]/10 border-y border-[#5e6ad2]/40 pointer-events-none"
+                style={{
+                  left: `${startPercent}%`,
+                  width: `${Math.max(0, endPercent - startPercent)}%`,
+                }}
+              />
+            ) : null}
 
-            {/* Active Selection Top/Bottom Border */}
             <div
-              className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
-              style={{
-                left: `${startPercent}%`,
-                width: `${Math.max(0, endPercent - startPercent)}%`,
-              }}
-            />
-
-            {/* Start Trim Handle */}
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label="시작 구간 핸들"
-              onPointerDown={(e) => handleHandlePointerDown('start', e)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              onKeyDown={(e) => handleHandleKeyDown('start', e)}
-              className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
-              style={{ left: `${startPercent}%` }}
+              className="h-full w-full px-3 flex items-center justify-between gap-1 opacity-60 pointer-events-none"
+              aria-hidden="true"
             >
-              <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
-            </button>
+              {SKELETON_BAR_HEIGHTS.map((barHeight, index) => (
+                <Skeleton
+                  key={index}
+                  className="flex-1 rounded-full bg-white/[0.08]"
+                  style={{ height: `${barHeight}%` }}
+                />
+              ))}
+            </div>
 
-            {/* End Trim Handle */}
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label="종료 구간 핸들"
-              onPointerDown={(e) => handleHandlePointerDown('end', e)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              onKeyDown={(e) => handleHandleKeyDown('end', e)}
-              className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
-              style={{ left: `${endPercent}%` }}
-            >
-              <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
-            </button>
+            <div className="absolute inset-0 flex items-center justify-center p-3 pointer-events-none">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0f1011]/85 backdrop-blur-sm border border-white/[0.1] shadow-lg">
+                <Spinner size="sm" className="text-[#8590ea]" />
+                <span className="text-xs text-neutral-200">오디오 파형을 분석하고 있습니다...</span>
+              </div>
+            </div>
           </div>
-        </div>
+        ) : waveformStatus === 'error' ? (
+          <div className="h-32 w-full flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+            <div className="inline-flex items-center gap-1.5 text-xs text-red-400">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{waveformErrorMessage || '파형 데이터를 불러오지 못했습니다.'}</span>
+            </div>
+            {onRetryWaveform ? (
+              <Button type="button" variant="secondary" size="sm" onClick={onRetryWaveform}>
+                파형 다시 불러오기
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <div ref={scrollRef} className="w-full overflow-x-auto">
+            <div
+              ref={containerRef}
+              onPointerDown={handleTrackPointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              style={{ width: `${zoom * 100}%` }}
+              className="relative h-32 min-w-full overflow-hidden select-none touch-none cursor-crosshair"
+            >
+              <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+
+              {/* Active Selection Top/Bottom Border */}
+              <div
+                className="absolute top-0 bottom-0 border-y-2 border-[#5e6ad2] pointer-events-none"
+                style={{
+                  left: `${startPercent}%`,
+                  width: `${Math.max(0, endPercent - startPercent)}%`,
+                }}
+              />
+
+              {/* Start Trim Handle */}
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label="시작 구간 핸들"
+                onPointerDown={(e) => handleHandlePointerDown('start', e)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onKeyDown={(e) => handleHandleKeyDown('start', e)}
+                className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+                style={{ left: `${startPercent}%` }}
+              >
+                <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+              </button>
+
+              {/* End Trim Handle */}
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label="종료 구간 핸들"
+                onPointerDown={(e) => handleHandlePointerDown('end', e)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onKeyDown={(e) => handleHandleKeyDown('end', e)}
+                className="absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group z-10 focus:outline-none"
+                style={{ left: `${endPercent}%` }}
+              >
+                <span className="w-2.5 h-12 rounded-full bg-[#8590ea] border border-white/60 shadow-[0_0_12px_rgba(94,106,210,0.8)] group-hover:scale-110 transition-transform" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Time Inputs (with 0.1s nudge) & Live Timeline */}
@@ -409,7 +493,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
           <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
             <button
               type="button"
-              disabled={disabled || startMs <= 0}
+              disabled={isRangeDisabled || startMs <= 0}
               onClick={(e) => nudgeStart(e.shiftKey ? -1000 : -100)}
               title="시작 시간 0.1초 당기기 (Shift: 1초)"
               className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
@@ -420,7 +504,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
             <input
               type="text"
               value={startInputValue}
-              disabled={disabled}
+              disabled={isRangeDisabled}
               onFocus={() => {
                 setEditingField('start');
                 setDraftTimeValue(formatMsToPreciseTime(startMs));
@@ -433,12 +517,12 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
                   e.currentTarget.blur();
                 }
               }}
-              className="w-13 sm:w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              className="w-13 sm:w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none disabled:opacity-40"
               aria-label="시작 시간"
             />
             <button
               type="button"
-              disabled={disabled || startMs >= endMs - MIN_SELECTION_MS}
+              disabled={isRangeDisabled || startMs >= endMs - MIN_SELECTION_MS}
               onClick={(e) => nudgeStart(e.shiftKey ? 1000 : 100)}
               title="시작 시간 0.1초 밀기 (Shift: 1초)"
               className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
@@ -462,7 +546,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
           <div className="inline-flex items-center rounded-md bg-white/[0.04] border border-white/[0.1] overflow-hidden">
             <button
               type="button"
-              disabled={disabled || endMs <= startMs + MIN_SELECTION_MS}
+              disabled={isRangeDisabled || endMs <= startMs + MIN_SELECTION_MS}
               onClick={(e) => nudgeEnd(e.shiftKey ? -1000 : -100)}
               title="종료 시간 0.1초 당기기 (Shift: 1초)"
               className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"
@@ -473,7 +557,7 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
             <input
               type="text"
               value={endInputValue}
-              disabled={disabled}
+              disabled={isRangeDisabled}
               onFocus={() => {
                 setEditingField('end');
                 setDraftTimeValue(formatMsToPreciseTime(endMs));
@@ -486,12 +570,12 @@ export const WaveformTrimmer: React.FC<WaveformTrimmerProps> = ({
                   e.currentTarget.blur();
                 }
               }}
-              className="w-13 sm:w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none"
+              className="w-13 sm:w-16 py-1 bg-transparent text-neutral-100 font-mono text-center focus:outline-none disabled:opacity-40"
               aria-label="종료 시간"
             />
             <button
               type="button"
-              disabled={disabled || endMs >= durationMs}
+              disabled={isRangeDisabled || endMs >= durationMs}
               onClick={(e) => nudgeEnd(e.shiftKey ? 1000 : 100)}
               title="종료 시간 0.1초 밀기 (Shift: 1초)"
               className="p-1 text-neutral-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 cursor-pointer"

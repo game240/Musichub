@@ -23,6 +23,23 @@ class AudioEditorControllerTest {
     }
 
     @Test
+    fun `getPreview delegates to service and returns 200 OK`() {
+        val preview = AudioPreviewResponse(
+            musicFileId = 42L,
+            durationMs = 120_000L,
+            previewUrl = "https://r2.example.com/42.mp3"
+        )
+        given(audioEditorService.getPreviewUrl(1L, 42L)).willReturn(preview)
+
+        val response = audioEditorController.getPreview(principal, 42L)
+
+        assertEquals(HttpStatus.OK, response.statusCode)
+        assertEquals(42L, response.body?.musicFileId)
+        assertEquals(120_000L, response.body?.durationMs)
+        assertEquals("https://r2.example.com/42.mp3", response.body?.previewUrl)
+    }
+
+    @Test
     fun `getWaveform delegates to service and returns 200 OK`() {
         val waveform = WaveformResponse(
             musicFileId = 42L,

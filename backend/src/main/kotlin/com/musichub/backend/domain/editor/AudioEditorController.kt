@@ -17,6 +17,15 @@ class AudioEditorController(
     private val audioEditorService: AudioEditorService
 ) {
 
+    @GetMapping("/{id}/preview")
+    fun getPreview(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @PathVariable id: Long
+    ): ResponseEntity<AudioPreviewResponse> {
+        val result = audioEditorService.getPreviewUrl(user.id, id)
+        return ResponseEntity.ok(result)
+    }
+
     @GetMapping("/{id}/waveform")
     fun getWaveform(
         @AuthenticationPrincipal user: UserPrincipal,
