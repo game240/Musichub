@@ -133,7 +133,6 @@ export const ExtractionPage: React.FC<ExtractionPageProps> = ({ onBack }) => {
 
   // 4. 활성 작업 및 카드에 표시할 작업 감지
   const activeJobs = useMemo(() => jobs.filter((j) => isActiveJobStatus(j.status)), [jobs]);
-  const activeSourceUrls = useMemo(() => new Set(activeJobs.map((j) => j.sourceUrl)), [activeJobs]);
   const activeSourceUrls = useMemo(
     () => new Set(activeJobs.map((j) => j.sourceUrl)),
     [activeJobs],
