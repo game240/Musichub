@@ -15,6 +15,7 @@ class ExtractionControllerTest {
 
     private lateinit var extractionService: ExtractionService
     private lateinit var extractionJobRepository: ExtractionJobRepository
+    private lateinit var youTubeSearchService: YouTubeSearchService
     private lateinit var extractionController: ExtractionController
 
     private val downloaderPrincipal = UserPrincipal(id = 1L, email = "dl@test.com", role = UserRole.DOWNLOADER)
@@ -24,7 +25,29 @@ class ExtractionControllerTest {
     fun setUp() {
         extractionService = mock(ExtractionService::class.java)
         extractionJobRepository = mock(ExtractionJobRepository::class.java)
-        extractionController = ExtractionController(extractionService, extractionJobRepository)
+        youTubeSearchService = mock(YouTubeSearchService::class.java)
+        extractionController = ExtractionController(extractionService, extractionJobRepository, youTubeSearchService)
+    }
+
+    @Test
+    @DisplayName("YouTube 검색 요청 시 YouTubeSearchService 결과를 200 OK로 반환한다")
+    fun `searchYoutube returns results from service`() {
+        val expected = listOf(
+            YouTubeSearchResultDto(
+                videoId = "dQw4w9WgXcQ",
+                title = "Test Song",
+                channel = "Test Channel",
+                durationSeconds = 180L,
+                thumbnailUrl = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+                url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+            )
+        )
+        given(youTubeSearchService.search(1L, "test song", 10)).willReturn(expected)
+
+        val response = extractionController.searchYoutube(downloaderPrincipal, "test song", 10)
+
+        assertEquals(200, response.statusCode.value())
+        assertEquals(expected, response.body)
     }
 
     @Test

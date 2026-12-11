@@ -50,7 +50,8 @@ data class ExtractionJobDto(
 @PreAuthorize("hasAnyRole('ADMIN', 'DOWNLOADER')")
 class ExtractionController(
     private val extractionService: ExtractionService,
-    private val extractionJobRepository: ExtractionJobRepository
+    private val extractionJobRepository: ExtractionJobRepository,
+    private val youTubeSearchService: YouTubeSearchService
 ) {
 
     companion object {
@@ -65,6 +66,16 @@ class ExtractionController(
             ExtractionJobStatus.CONVERTING,
             ExtractionJobStatus.UPLOADING
         )
+    }
+
+    @GetMapping("/search")
+    fun searchYoutube(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @RequestParam("q", defaultValue = "") query: String,
+        @RequestParam("limit", defaultValue = "10") limit: Int
+    ): ResponseEntity<List<YouTubeSearchResultDto>> {
+        val results = youTubeSearchService.search(user.id, query, limit)
+        return ResponseEntity.ok(results)
     }
 
     @PostMapping

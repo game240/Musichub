@@ -20,3 +20,13 @@ export interface ExtractionJobDto {
 export interface ExtractionRequest {
   sourceUrl: string;
 }
+
+export interface YouTubeSearchResultDto {
+  videoId: string;
+  title: string;
+  channel: string | null;
+  durationSeconds: number | null;
+  thumbnailUrl: string | null;
+  url: string;
+  isLive: boolean;
+}
