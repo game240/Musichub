@@ -59,4 +59,64 @@ class MediaExtractorTest {
             stages
         )
     }
+
+    @Test
+    @DisplayName("yt-dlp 검색 JSON에서 영상 항목만 파싱하고 채널/재생목록 및 라이브 상태를 구분한다")
+    fun `parseSearchResultsJson parses video entries and filters channels or playlists`() {
+        val sampleJson = """
+            {
+              "entries": [
+                {
+                  "id": "dQw4w9WgXcQ",
+                  "title": "Test Song MV",
+                  "channel": "Test Channel",
+                  "duration": 213.0,
+                  "thumbnails": [
+                    { "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg" },
+                    { "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg" }
+                  ],
+                  "ie_key": "Youtube"
+                },
+                {
+                  "id": "UC1234567890",
+                  "title": "Channel Entry",
+                  "url": "https://www.youtube.com/channel/UC1234567890",
+                  "ie_key": "YoutubeTab"
+                },
+                {
+                  "id": "liveVideoId1",
+                  "title": "24/7 Lofi Stream",
+                  "uploader": "Lofi Uploader",
+                  "live_status": "is_live",
+                  "ie_key": "Youtube"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val results = mediaExtractor.parseSearchResultsJson(sampleJson)
+
+        assertEquals(2, results.size)
+
+        assertEquals("dQw4w9WgXcQ", results[0].videoId)
+        assertEquals("Test Song MV", results[0].title)
+        assertEquals("Test Channel", results[0].channel)
+        assertEquals(213L, results[0].durationSeconds)
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg", results[0].thumbnailUrl)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", results[0].url)
+        assertEquals(false, results[0].isLive)
+
+        assertEquals("liveVideoId1", results[1].videoId)
+        assertEquals("Lofi Uploader", results[1].channel)
+        assertNull(results[1].durationSeconds)
+        assertEquals("https://i.ytimg.com/vi/liveVideoId1/hqdefault.jpg", results[1].thumbnailUrl)
+        assertEquals(true, results[1].isLive)
+    }
+
+    @Test
+    @DisplayName("빈 문자열이나 잘못된 JSON 입력 시 빈 목록을 반환한다")
+    fun `parseSearchResultsJson returns empty list for blank or invalid json`() {
+        assertEquals(emptyList<YouTubeSearchResultDto>(), mediaExtractor.parseSearchResultsJson(""))
+        assertEquals(emptyList<YouTubeSearchResultDto>(), mediaExtractor.parseSearchResultsJson("{not-json"))
+    }
 }

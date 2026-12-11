@@ -1,7 +1,21 @@
 import { apiClient } from './client';
-import type { ExtractionJobDto, ExtractionRequest } from '../types/extraction';
+import type {
+  ExtractionJobDto,
+  ExtractionRequest,
+  YouTubeSearchResultDto,
+} from '../types/extraction';
 
 export const extractionApi = {
+  /**
+   * YouTube 키워드 검색
+   */
+  async searchYoutube(query: string, limit = 10): Promise<YouTubeSearchResultDto[]> {
+    const response = await apiClient.get<YouTubeSearchResultDto[]>('/extractions/search', {
+      params: { q: query.trim(), limit },
+    });
+    return response.data;
+  },
+
   /**
    * 유튜브 음원 추출 작업 생성 요청
    */
