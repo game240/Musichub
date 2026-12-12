@@ -93,6 +93,25 @@ class UserIdentityServiceTest {
     }
 
     @Test
+    fun `setPassword normalizes mixed-case user email when creating LOCAL identity`() {
+        val user = User(id = 1L, providerId = "google-sub", email = "MixedCase@Gmail.com")
+        var savedIdentity: UserIdentity? = null
+
+        given(userRepository.findById(1L)).willReturn(Optional.of(user))
+        given(userIdentityRepository.findByUserIdAndProvider(1L, AuthProvider.LOCAL)).willReturn(Optional.empty())
+        given(userIdentityRepository.save(anyIdentity())).willAnswer { invocation ->
+            savedIdentity = invocation.getArgument(0)
+            savedIdentity
+        }
+
+        userIdentityService.setPassword(1L, "123456", null, "newPassword123!")
+
+        assertNotNull(savedIdentity)
+        assertEquals(AuthProvider.LOCAL, savedIdentity!!.provider)
+        assertEquals("mixedcase@gmail.com", savedIdentity!!.providerId)
+    }
+
+    @Test
     fun `setPassword updates password when current password and code match`() {
         val user = User(id = 1L, providerId = "user@test.com", email = "user@test.com")
         val existingIdentity = UserIdentity(

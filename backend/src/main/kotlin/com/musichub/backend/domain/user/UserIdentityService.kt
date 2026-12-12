@@ -125,7 +125,7 @@ class UserIdentityService(
                 UserIdentity(
                     user = user,
                     provider = AuthProvider.LOCAL,
-                    providerId = user.email,
+                    providerId = user.email.trim().lowercase(),
                     passwordHash = hashed
                 )
             )

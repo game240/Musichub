@@ -29,6 +29,14 @@ data class TokenResult(
     val user: User
 )
 
+internal data class VerifiedGoogleUser(
+    val subject: String,
+    val email: String,
+    val emailVerified: Boolean,
+    val name: String?,
+    val picture: String?
+)
+
 @Service
 class AuthService(
     private val userRepository: UserRepository,
@@ -74,12 +82,7 @@ class AuthService(
     @Transactional(readOnly = true)
     fun requestSignupVerification(email: String) {
         val normalizedEmail = email.trim().lowercase()
-
-        val existingIdentity = userIdentityRepository.findByProviderAndProviderId(AuthProvider.LOCAL, normalizedEmail)
-        val existingUser = userRepository.findByAuthProviderAndProviderId(AuthProvider.LOCAL, normalizedEmail)
-        if (existingIdentity.isPresent || existingUser.isPresent) {
-            throw IllegalArgumentException("이미 가입된 이메일입니다.")
-        }
+        ensureEmailAvailableForSignup(normalizedEmail)
 
         val code = signupVerificationManager.createCode(normalizedEmail)
         emailService.sendSignupVerificationCode(normalizedEmail, code)
@@ -90,12 +93,7 @@ class AuthService(
         require(PASSWORD_REGEX.matches(request.password)) { "비밀번호는 8자 이상이며 영문, 숫자, 특수문자를 모두 포함해야 합니다." }
 
         val normalizedEmail = request.email.trim().lowercase()
-
-        val existingIdentity = userIdentityRepository.findByProviderAndProviderId(AuthProvider.LOCAL, normalizedEmail)
-        val existingUser = userRepository.findByAuthProviderAndProviderId(AuthProvider.LOCAL, normalizedEmail)
-        if (existingIdentity.isPresent || existingUser.isPresent) {
-            throw IllegalArgumentException("이미 가입된 이메일입니다.")
-        }
+        ensureEmailAvailableForSignup(normalizedEmail)
 
         signupVerificationManager.verifyCode(normalizedEmail, request.verificationCode)
 
@@ -123,6 +121,19 @@ class AuthService(
         )
 
         return issueTokens(user, deviceInfo)
+    }
+
+    private fun ensureEmailAvailableForSignup(normalizedEmail: String) {
+        val existingIdentity = userIdentityRepository.findByProviderAndProviderId(AuthProvider.LOCAL, normalizedEmail)
+        val existingLocalUser = userRepository.findByAuthProviderAndProviderId(AuthProvider.LOCAL, normalizedEmail)
+        if (existingIdentity.isPresent || existingLocalUser.isPresent) {
+            throw IllegalArgumentException("이미 가입된 이메일입니다.")
+        }
+
+        val existingUserByEmail = userRepository.findByEmailIgnoreCase(normalizedEmail)
+        if (existingUserByEmail.isPresent) {
+            throw IllegalStateException("이미 Google 계정으로 가입된 이메일입니다. Google 로그인 후 [계정 보안]에서 비밀번호를 설정해 주세요.")
+        }
     }
 
     @Transactional
@@ -164,45 +175,88 @@ class AuthService(
         return issueTokens(user, deviceInfo)
     }
 
-    @Transactional
-    fun loginWithGoogle(idTokenString: String, deviceInfo: String?): TokenResult {
+    internal open fun verifyGoogleIdToken(idTokenString: String): VerifiedGoogleUser {
         val idToken = verifier.verify(idTokenString)
             ?: throw IllegalArgumentException("유효하지 않은 Google ID Token입니다.")
 
         val payload = idToken.payload
-        val googleSubject = payload.subject
-        val email = payload.email
-        val name = payload.get("name") as? String
-        val picture = payload.get("picture") as? String
+        val normalizedEmail = (payload.email ?: "").trim().lowercase()
+        if (normalizedEmail.isBlank()) {
+            throw IllegalArgumentException("Google 계정에 유효한 이메일 정보가 없습니다.")
+        }
 
-        val identityOpt = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleSubject)
+        return VerifiedGoogleUser(
+            subject = payload.subject,
+            email = normalizedEmail,
+            emailVerified = payload.emailVerified == true,
+            name = payload.get("name") as? String,
+            picture = payload.get("picture") as? String
+        )
+    }
+
+    @Transactional
+    fun loginWithGoogle(idTokenString: String, deviceInfo: String?): TokenResult {
+        val googleUser = verifyGoogleIdToken(idTokenString)
+
+        val identityOpt = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleUser.subject)
         if (identityOpt.isPresent) {
             val user = identityOpt.get().user
-            user.email = email
-            user.displayName = name ?: user.displayName
-            user.profileImageUrl = picture ?: user.profileImageUrl
+            updateGoogleProfile(user, googleUser)
             return issueTokens(user, deviceInfo)
         }
 
-        val user = userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, googleSubject)
-            .map { existingUser ->
-                existingUser.email = email
-                existingUser.displayName = name ?: existingUser.displayName
-                existingUser.profileImageUrl = picture ?: existingUser.profileImageUrl
-                existingUser
-            }
-            .orElseGet {
-                userRepository.save(
-                    User(
-                        authProvider = AuthProvider.GOOGLE,
-                        providerId = googleSubject,
-                        email = email,
-                        displayName = name,
-                        profileImageUrl = picture
-                    )
-                )
-            }
+        val existingGoogleUserOpt = userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, googleUser.subject)
+        if (existingGoogleUserOpt.isPresent) {
+            val existingUser = existingGoogleUserOpt.get()
+            updateGoogleProfile(existingUser, googleUser)
+            saveGoogleIdentity(existingUser, googleUser.subject)
+            return issueTokens(existingUser, deviceInfo)
+        }
 
+        val existingByEmailOpt = userRepository.findByEmailIgnoreCase(googleUser.email)
+        if (existingByEmailOpt.isPresent) {
+            if (!googleUser.emailVerified) {
+                throw IllegalStateException("이메일 인증이 완료되지 않은 Google 계정입니다. 기존 이메일 로그인 후 [계정 보안]에서 Google 계정을 연결해 주세요.")
+            }
+            val existingUser = existingByEmailOpt.get()
+            existingUser.email = googleUser.email
+            if (existingUser.displayName.isNullOrBlank()) {
+                existingUser.displayName = googleUser.name
+            }
+            if (existingUser.profileImageUrl.isNullOrBlank()) {
+                existingUser.profileImageUrl = googleUser.picture
+            }
+            saveGoogleIdentity(existingUser, googleUser.subject)
+            return issueTokens(existingUser, deviceInfo)
+        }
+
+        val newUser = userRepository.save(
+            User(
+                authProvider = AuthProvider.GOOGLE,
+                providerId = googleUser.subject,
+                email = googleUser.email,
+                displayName = googleUser.name,
+                profileImageUrl = googleUser.picture
+            )
+        )
+        saveGoogleIdentity(newUser, googleUser.subject)
+
+        return issueTokens(newUser, deviceInfo)
+    }
+
+    private fun updateGoogleProfile(user: User, googleUser: VerifiedGoogleUser) {
+        if (user.email.trim().lowercase() != googleUser.email) {
+            val conflicting = userRepository.findByEmailIgnoreCase(googleUser.email)
+            if (conflicting.isPresent && conflicting.get().id != user.id) {
+                throw IllegalStateException("이미 다른 계정에 사용 중인 이메일입니다.")
+            }
+        }
+        user.email = googleUser.email
+        user.displayName = googleUser.name ?: user.displayName
+        user.profileImageUrl = googleUser.picture ?: user.profileImageUrl
+    }
+
+    private fun saveGoogleIdentity(user: User, googleSubject: String) {
         userIdentityRepository.save(
             UserIdentity(
                 user = user,
@@ -210,8 +264,6 @@ class AuthService(
                 providerId = googleSubject
             )
         )
-
-        return issueTokens(user, deviceInfo)
     }
 
     @Transactional

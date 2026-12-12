@@ -370,4 +370,194 @@ class AuthServiceTest {
         verify(tokenBlacklistService).blacklistToken(eq("mock-access-token"), captor.capture())
         assertTrue(captor.value.toMillis() > 0)
     }
+
+    private fun captureIdentity(captor: org.mockito.ArgumentCaptor<UserIdentity>): UserIdentity {
+        captor.capture()
+        return UserIdentity(
+            id = 0L,
+            user = User(id = 1L, providerId = "test", email = "test@test.com"),
+            provider = AuthProvider.LOCAL,
+            providerId = "test@test.com"
+        )
+    }
+
+    private fun createAuthServiceWithGoogleUser(verifiedUser: VerifiedGoogleUser): AuthService {
+        return object : AuthService(
+            userRepository = userRepository,
+            userIdentityRepository = userIdentityRepository,
+            refreshTokenRepository = refreshTokenRepository,
+            jwtProvider = jwtProvider,
+            passwordEncoder = passwordEncoder,
+            signupVerificationManager = signupVerificationManager,
+            emailService = emailService,
+            tokenBlacklistService = tokenBlacklistService,
+            googleClientId = "dummy-client-id"
+        ) {
+            override fun verifyGoogleIdToken(idTokenString: String): VerifiedGoogleUser = verifiedUser
+        }
+    }
+
+    @Test
+    fun `requestSignupVerification throws IllegalStateException when email already registered via Google`() {
+        val googleUser = User(
+            id = 2L,
+            authProvider = AuthProvider.GOOGLE,
+            providerId = "google-sub-2",
+            email = "googleuser@gmail.com"
+        )
+        given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.LOCAL, "googleuser@gmail.com"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByAuthProviderAndProviderId(AuthProvider.LOCAL, "googleuser@gmail.com"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByEmailIgnoreCase("googleuser@gmail.com"))
+            .willReturn(Optional.of(googleUser))
+
+        val ex = assertThrows<IllegalStateException> {
+            authService.requestSignupVerification("GoogleUser@Gmail.com")
+        }
+
+        assertTrue(ex.message!!.contains("Google"))
+    }
+
+    @Test
+    fun `register throws IllegalStateException when email already registered via Google`() {
+        val googleUser = User(
+            id = 2L,
+            authProvider = AuthProvider.GOOGLE,
+            providerId = "google-sub-2",
+            email = "googleuser@gmail.com"
+        )
+        given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.LOCAL, "googleuser@gmail.com"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByAuthProviderAndProviderId(AuthProvider.LOCAL, "googleuser@gmail.com"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByEmailIgnoreCase("googleuser@gmail.com"))
+            .willReturn(Optional.of(googleUser))
+
+        val request = LocalRegisterRequest(
+            email = "googleuser@gmail.com",
+            verificationCode = "123456",
+            password = "password123!",
+            displayName = "테스터"
+        )
+
+        val ex = assertThrows<IllegalStateException> {
+            authService.register(request, "TestBrowser")
+        }
+
+        assertTrue(ex.message!!.contains("Google"))
+    }
+
+    @Test
+    fun `loginWithGoogle auto-links verified Google account to existing LOCAL user with same email`() {
+        val localUser = User(
+            id = 7L,
+            authProvider = AuthProvider.LOCAL,
+            providerId = "member@musichub.com",
+            email = "member@musichub.com",
+            displayName = "기존로컬닉네임"
+        )
+        val testableAuthService = createAuthServiceWithGoogleUser(
+            VerifiedGoogleUser(
+                subject = "google-sub-777",
+                email = "member@musichub.com",
+                emailVerified = true,
+                name = "구글이름",
+                picture = "https://example.com/pic.jpg"
+            )
+        )
+
+        given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-777"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-777"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByEmailIgnoreCase("member@musichub.com"))
+            .willReturn(Optional.of(localUser))
+
+        val result = testableAuthService.loginWithGoogle("dummy-id-token", "Chrome")
+
+        assertEquals(7L, result.user.id)
+        assertEquals("기존로컬닉네임", result.user.displayName)
+        assertEquals("https://example.com/pic.jpg", result.user.profileImageUrl)
+
+        val identityCaptor = org.mockito.ArgumentCaptor.forClass(UserIdentity::class.java)
+        verify(userIdentityRepository).save(captureIdentity(identityCaptor))
+        assertEquals(AuthProvider.GOOGLE, identityCaptor.value.provider)
+        assertEquals("google-sub-777", identityCaptor.value.providerId)
+        assertEquals(7L, identityCaptor.value.user.id)
+    }
+
+    @Test
+    fun `loginWithGoogle throws IllegalStateException when Google email is unverified and LOCAL user exists`() {
+        val localUser = User(
+            id = 8L,
+            authProvider = AuthProvider.LOCAL,
+            providerId = "member@musichub.com",
+            email = "member@musichub.com"
+        )
+        val testableAuthService = createAuthServiceWithGoogleUser(
+            VerifiedGoogleUser(
+                subject = "google-sub-888",
+                email = "member@musichub.com",
+                emailVerified = false,
+                name = "구글이름",
+                picture = null
+            )
+        )
+
+        given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-888"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-888"))
+            .willReturn(Optional.empty())
+        given(userRepository.findByEmailIgnoreCase("member@musichub.com"))
+            .willReturn(Optional.of(localUser))
+
+        val ex = assertThrows<IllegalStateException> {
+            testableAuthService.loginWithGoogle("dummy-id-token", "Chrome")
+        }
+
+        assertTrue(ex.message!!.contains("이메일 인증"))
+    }
+
+    @Test
+    fun `loginWithGoogle throws IllegalStateException when Google primary email change conflicts with another user`() {
+        val existingGoogleUser = User(
+            id = 10L,
+            authProvider = AuthProvider.GOOGLE,
+            providerId = "google-sub-10",
+            email = "old@gmail.com"
+        )
+        val googleIdentity = UserIdentity(
+            id = 100L,
+            user = existingGoogleUser,
+            provider = AuthProvider.GOOGLE,
+            providerId = "google-sub-10"
+        )
+        val otherUser = User(
+            id = 20L,
+            authProvider = AuthProvider.LOCAL,
+            providerId = "taken@gmail.com",
+            email = "taken@gmail.com"
+        )
+        val testableAuthService = createAuthServiceWithGoogleUser(
+            VerifiedGoogleUser(
+                subject = "google-sub-10",
+                email = "taken@gmail.com",
+                emailVerified = true,
+                name = "유저",
+                picture = null
+            )
+        )
+
+        given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-10"))
+            .willReturn(Optional.of(googleIdentity))
+        given(userRepository.findByEmailIgnoreCase("taken@gmail.com"))
+            .willReturn(Optional.of(otherUser))
+
+        val ex = assertThrows<IllegalStateException> {
+            testableAuthService.loginWithGoogle("dummy-id-token", "Chrome")
+        }
+
+        assertEquals("이미 다른 계정에 사용 중인 이메일입니다.", ex.message)
+    }
 }

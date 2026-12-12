@@ -18,7 +18,8 @@ enum class UserRole {
 @Table(
     name = "users",
     uniqueConstraints = [
-        UniqueConstraint(name = "uq_users_provider", columnNames = ["auth_provider", "provider_id"])
+        UniqueConstraint(name = "uq_users_provider", columnNames = ["auth_provider", "provider_id"]),
+        UniqueConstraint(name = "uq_users_email", columnNames = ["email"])
     ]
 )
 class User(
