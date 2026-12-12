@@ -160,6 +160,37 @@ class CloudflareR2StorageService(
         )
     }
 
+    override fun copyObject(sourceKey: String, destinationKey: String) {
+        val copyRequest = CopyObjectRequest.builder()
+            .sourceBucket(bucketName)
+            .sourceKey(sourceKey)
+            .destinationBucket(bucketName)
+            .destinationKey(destinationKey)
+            .build()
+
+        s3Client.copyObject(copyRequest)
+    }
+
+    override fun exists(key: String): Boolean {
+        val headRequest = HeadObjectRequest.builder()
+            .bucket(bucketName)
+            .key(key)
+            .build()
+
+        return try {
+            s3Client.headObject(headRequest)
+            true
+        } catch (_: NoSuchKeyException) {
+            false
+        } catch (e: S3Exception) {
+            if (e.statusCode() == 404) {
+                false
+            } else {
+                throw e
+            }
+        }
+    }
+
     override fun delete(key: String) {
         val deleteRequest = DeleteObjectRequest.builder()
             .bucket(bucketName)

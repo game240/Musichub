@@ -379,18 +379,20 @@ class ExtractionServiceTest {
             )
         )
 
+        var uploadedKey = ""
         given(storageService.upload(anyString(), anyInputStream(), Mockito.anyLong(), anyString())).willAnswer { invocation ->
+            uploadedKey = invocation.getArgument(0)
             val stream = invocation.getArgument<java.io.InputStream>(1)
             stream.readAllBytes()
             job.status = ExtractionJobStatus.UPLOADING
             observedDuringUpload.add(extractionService.getProgressPercent(job))
-            "users/1/audio/progress.mp3"
+            uploadedKey
         }
 
         val savedMusicFile = MusicFile(
             id = 700L,
             user = testUser,
-            storageKey = "users/1/audio/progress.mp3",
+            storageKey = "users/downloader@test.com/audio/progress.mp3",
             fileName = "Progress Title.mp3",
             fileSize = 4096L,
             title = "Progress Title"
@@ -400,6 +402,7 @@ class ExtractionServiceTest {
 
         extractionService.processJobAsync(70L)
 
+        assertTrue(uploadedKey.startsWith("users/downloader@test.com/audio/"))
         assertTrue(observedDuringDownload.first() in 15..54)
         assertTrue(observedDuringDownload.last() in 55..83)
         assertEquals(listOf(98), observedDuringUpload)

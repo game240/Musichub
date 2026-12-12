@@ -8,6 +8,7 @@ import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileService
 import com.musichub.backend.domain.music.MusicFileStatus
 import com.musichub.backend.domain.music.TagSyncStatus
+import com.musichub.backend.domain.storage.StorageKeyBuilder
 import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.UserRepository
 import com.musichub.backend.global.exception.RateLimitExceededException
@@ -105,6 +106,7 @@ private data class AudioEditJobRecord(
 
 private data class PreparedAudioRenderContext(
     val userId: Long,
+    val userEmail: String,
     val musicFileId: Long,
     val request: AudioEditRequest,
     val extension: String,
@@ -135,7 +137,8 @@ class AudioEditorService(
     @Value("\${musichub.storage.quota.per-user-max-bytes}") private val perUserMaxBytes: Long,
     private val backgroundExecutor: Executor = Executor { runnable ->
         CompletableFuture.runAsync(runnable)
-    }
+    },
+    private val storageKeyBuilder: StorageKeyBuilder = StorageKeyBuilder()
 ) {
 
     @Autowired
@@ -148,7 +151,8 @@ class AudioEditorService(
         rateLimiterService: RateLimiterService,
         transactionOperations: TransactionOperations,
         @Value("\${musichub.storage.quota.system-max-bytes}") systemMaxBytes: Long,
-        @Value("\${musichub.storage.quota.per-user-max-bytes}") perUserMaxBytes: Long
+        @Value("\${musichub.storage.quota.per-user-max-bytes}") perUserMaxBytes: Long,
+        storageKeyBuilder: StorageKeyBuilder
     ) : this(
         musicFileRepository = musicFileRepository,
         userRepository = userRepository,
@@ -159,7 +163,8 @@ class AudioEditorService(
         transactionOperations = transactionOperations,
         systemMaxBytes = systemMaxBytes,
         perUserMaxBytes = perUserMaxBytes,
-        backgroundExecutor = Executor { runnable -> CompletableFuture.runAsync(runnable) }
+        backgroundExecutor = Executor { runnable -> CompletableFuture.runAsync(runnable) },
+        storageKeyBuilder = storageKeyBuilder
     )
 
     private val logger = LoggerFactory.getLogger(javaClass)
@@ -337,21 +342,7 @@ class AudioEditorService(
                 }
             }
 
-            val context = PreparedAudioRenderContext(
-                userId = userId,
-                musicFileId = musicFileId,
-                request = request,
-                extension = extension,
-                sourceStorageKey = sourceFile.storageKey,
-                sourceMimeType = sourceFile.mimeType,
-                sourceArtworkStorageKey = sourceFile.artworkStorageKey,
-                sourceArtworkMimeType = sourceFile.artworkMimeType,
-                tempDir = tempDir,
-                outputFile = outputFile,
-                rendered = rendered
-            )
-
-            transactionOperations.execute {
+            val userEmail = transactionOperations.execute {
                 val latest = musicFileRepository.findByIdAndUserId(musicFileId, userId)
                     .filter { it.status == MusicFileStatus.ACTIVE }
                     .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
@@ -373,7 +364,23 @@ class AudioEditorService(
                         markedSyncing = true
                     }
                 }
-            }
+                latest.user.email
+            }!!
+
+            val context = PreparedAudioRenderContext(
+                userId = userId,
+                userEmail = userEmail,
+                musicFileId = musicFileId,
+                request = request,
+                extension = extension,
+                sourceStorageKey = sourceFile.storageKey,
+                sourceMimeType = sourceFile.mimeType,
+                sourceArtworkStorageKey = sourceFile.artworkStorageKey,
+                sourceArtworkMimeType = sourceFile.artworkMimeType,
+                tempDir = tempDir,
+                outputFile = outputFile,
+                rendered = rendered
+            )
 
             pruneExpiredJobs()
             val jobId = UUID.randomUUID().toString()
@@ -419,7 +426,7 @@ class AudioEditorService(
         val uploadedKeys = mutableListOf<String>()
 
         try {
-            val newStorageKey = "users/${context.userId}/audio/${UUID.randomUUID()}.${context.extension}"
+            val newStorageKey = storageKeyBuilder.audioKey(context.userEmail, context.extension)
             context.outputFile.inputStream().use { stream ->
                 storageService.upload(
                     key = newStorageKey,
@@ -450,7 +457,7 @@ class AudioEditorService(
 
                 AudioEditSaveMode.COPY -> {
                     val clonedArtwork = duplicateArtworkIfPresent(
-                        userId = context.userId,
+                        userEmail = context.userEmail,
                         artworkKey = context.sourceArtworkStorageKey,
                         artworkMimeType = context.sourceArtworkMimeType,
                         uploadedKeys = uploadedKeys
@@ -620,7 +627,7 @@ class AudioEditorService(
     }
 
     private fun duplicateArtworkIfPresent(
-        userId: Long,
+        userEmail: String,
         artworkKey: String?,
         artworkMimeType: String?,
         uploadedKeys: MutableList<String>
@@ -631,7 +638,7 @@ class AudioEditorService(
             if (artworkBytes.isEmpty()) return null
 
             val artExt = if (artworkMimeType?.contains("png", ignoreCase = true) == true) "png" else "jpg"
-            val newArtKey = "users/$userId/artwork/${UUID.randomUUID()}.$artExt"
+            val newArtKey = storageKeyBuilder.artworkKey(userEmail, artExt)
             val resolvedMime = artworkMimeType ?: "image/jpeg"
 
             storageService.upload(

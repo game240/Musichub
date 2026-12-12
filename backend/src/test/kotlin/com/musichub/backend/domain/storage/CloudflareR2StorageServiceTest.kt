@@ -1,6 +1,8 @@
 package com.musichub.backend.domain.storage
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -8,8 +10,14 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.*
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest
+import software.amazon.awssdk.services.s3.model.CopyObjectResponse
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
 import software.amazon.awssdk.services.s3.model.DeleteObjectResponse
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException
+import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest
@@ -80,5 +88,32 @@ class CloudflareR2StorageServiceTest {
         // After eviction, next call must re-sign via S3Presigner
         assertEquals(url2, storageService.generatePresignedGetUrl(storageKey, Duration.ofHours(1)))
         verify(s3Presigner, times(2)).presignGetObject(any(GetObjectPresignRequest::class.java))
+    }
+
+    @Test
+    fun `copyObject sends S3 copy request within the configured bucket`() {
+        given(s3Client.copyObject(any(CopyObjectRequest::class.java)))
+            .willReturn(CopyObjectResponse.builder().build())
+
+        storageService.copyObject("users/1/audio/a.mp3", "users/u@test.com/audio/a.mp3")
+
+        val captor = ArgumentCaptor.forClass(CopyObjectRequest::class.java)
+        verify(s3Client).copyObject(captor.capture())
+        assertEquals("test-bucket", captor.value.sourceBucket())
+        assertEquals("users/1/audio/a.mp3", captor.value.sourceKey())
+        assertEquals("test-bucket", captor.value.destinationBucket())
+        assertEquals("users/u@test.com/audio/a.mp3", captor.value.destinationKey())
+    }
+
+    @Test
+    fun `exists returns true when headObject succeeds and false on NoSuchKey or 404`() {
+        given(s3Client.headObject(any(HeadObjectRequest::class.java)))
+            .willReturn(HeadObjectResponse.builder().contentLength(100L).build())
+            .willThrow(NoSuchKeyException.builder().message("missing").build())
+            .willThrow(S3Exception.builder().statusCode(404).message("Not Found").build())
+
+        assertTrue(storageService.exists("users/1/audio/present.mp3"))
+        assertFalse(storageService.exists("users/1/audio/missing1.mp3"))
+        assertFalse(storageService.exists("users/1/audio/missing2.mp3"))
     }
 }

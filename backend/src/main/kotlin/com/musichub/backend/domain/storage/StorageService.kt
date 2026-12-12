@@ -32,6 +32,12 @@ interface StorageService {
     /** 파일 메타데이터 조회 */
     fun getMetadata(key: String): StorageObjectMetadata
 
+    /** 버킷 내 오브젝트 서버사이드 복사 */
+    fun copyObject(sourceKey: String, destinationKey: String)
+
+    /** 오브젝트 존재 여부 확인 */
+    fun exists(key: String): Boolean
+
     /** 파일 삭제 */
     fun delete(key: String)
 }

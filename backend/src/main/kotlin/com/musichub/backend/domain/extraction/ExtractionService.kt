@@ -4,6 +4,7 @@ import com.musichub.backend.domain.metadata.MetadataReader
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileStatus
+import com.musichub.backend.domain.storage.StorageKeyBuilder
 import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.UserRepository
 import org.slf4j.LoggerFactory
@@ -29,7 +30,8 @@ class ExtractionService(
     private val musicFileRepository: MusicFileRepository,
     private val storageService: StorageService,
     private val metadataReader: MetadataReader,
-    private val mediaExtractor: MediaExtractor
+    private val mediaExtractor: MediaExtractor,
+    private val storageKeyBuilder: StorageKeyBuilder = StorageKeyBuilder()
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val activeProcesses = ConcurrentHashMap<Long, Process>()
@@ -284,8 +286,7 @@ class ExtractionService(
             }
             updateProgress(jobId, UPLOADING_MIN_PERCENT)
 
-            val uniqueId = UUID.randomUUID().toString()
-            val audioKey = "users/${job.user.id}/audio/$uniqueId.mp3"
+            val audioKey = storageKeyBuilder.audioKey(job.user, "mp3")
             ProgressTrackingInputStream(audioFile.inputStream(), fileSize) { uploadRatioPercent ->
                 val span = (UPLOADING_MAX_PERCENT - 1) - UPLOADING_MIN_PERCENT
                 val mapped = UPLOADING_MIN_PERCENT + ((uploadRatioPercent * span) / 100.0).roundToInt()
@@ -298,8 +299,7 @@ class ExtractionService(
             var artworkKey: String? = null
             var artworkMime: String? = null
             if (metadata.artwork != null && metadata.artwork.isNotEmpty()) {
-                val artUniqueId = UUID.randomUUID().toString()
-                artworkKey = "users/${job.user.id}/artwork/$artUniqueId.jpg"
+                artworkKey = storageKeyBuilder.artworkKey(job.user, "jpg")
                 artworkMime = metadata.artworkMimeType ?: "image/jpeg"
                 storageService.upload(
                     key = artworkKey,

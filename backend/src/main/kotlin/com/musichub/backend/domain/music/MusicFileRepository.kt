@@ -118,4 +118,16 @@ interface MusicFileRepository : JpaRepository<MusicFile, Long> {
         artist: String,
         status: MusicFileStatus = MusicFileStatus.ACTIVE
     ): List<String>
+
+    @Query(
+        """
+        SELECT m FROM MusicFile m
+        JOIN FETCH m.user u
+        WHERE m.status = com.musichub.backend.domain.music.MusicFileStatus.DELETED
+           OR m.storageKey LIKE CONCAT('users/', CONCAT(CAST(u.id AS String), '/%'))
+           OR (m.artworkStorageKey IS NOT NULL AND m.artworkStorageKey LIKE CONCAT('users/', CONCAT(CAST(u.id AS String), '/%')))
+        ORDER BY m.id ASC
+        """
+    )
+    fun findLegacyOrDeletedStorageCandidates(pageable: Pageable): List<MusicFile>
 }
