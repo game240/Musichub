@@ -269,14 +269,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   return (
     <div className="min-h-screen bg-[#08090a] flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden">
       {/* Top-left unified '뒤로가기' button */}
-      <button
-        type="button"
-        onClick={handleHistoryBack}
-        className="absolute top-6 left-6 text-xs text-neutral-400 hover:text-white transition-colors flex items-center gap-1.5 z-20 py-1.5 px-3 rounded-lg border border-white/[0.08] bg-white/[0.03] backdrop-blur-md"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" />
-        <span>뒤로가기</span>
-      </button>
+      <div className="w-full max-w-md mb-3 flex justify-start md:w-auto md:max-w-none md:mb-0 md:absolute md:top-6 md:left-6 z-20">
+        <button
+          type="button"
+          onClick={handleHistoryBack}
+          className="text-xs text-neutral-400 hover:text-white transition-colors flex items-center gap-1.5 py-1.5 px-3 rounded-lg border border-white/[0.08] bg-white/[0.03] backdrop-blur-md cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>뒤로가기</span>
+        </button>
+      </div>
 
       <div className="w-full max-w-md bg-[#0f1011] border border-white/[0.1] rounded-2xl p-5 sm:p-8 shadow-2xl backdrop-blur-2xl relative z-10 flex flex-col items-center text-center">
         {/* Existing Session Alert Banner */}
