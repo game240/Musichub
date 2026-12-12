@@ -10,6 +10,8 @@ import java.util.Optional
 interface UserRepository : JpaRepository<User, Long> {
     fun findByAuthProviderAndProviderId(authProvider: AuthProvider, providerId: String): Optional<User>
     fun findByEmail(email: String): Optional<User>
+    fun findByEmailIgnoreCase(email: String): Optional<User>
+    fun existsByEmailIgnoreCase(email: String): Boolean
 
     @Query(
         """

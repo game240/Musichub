@@ -1,6 +1,7 @@
 package com.musichub.backend.global.exception
 
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -62,6 +63,18 @@ class GlobalExceptionHandler {
                 status = HttpStatus.CONFLICT.value(),
                 error = "Conflict / Quota Exceeded",
                 message = e.message
+            )
+        )
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException::class)
+    fun handleDataIntegrityViolation(e: DataIntegrityViolationException): ResponseEntity<ErrorResponse> {
+        logger.warn("데이터 무결성 제약 조건 위반: {}", e.mostSpecificCause.message)
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+            ErrorResponse(
+                status = HttpStatus.CONFLICT.value(),
+                error = "Conflict",
+                message = "이미 사용 중인 정보이거나 중복된 요청입니다."
             )
         )
     }
