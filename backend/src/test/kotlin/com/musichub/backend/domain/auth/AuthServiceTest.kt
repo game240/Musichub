@@ -520,44 +520,72 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `loginWithGoogle throws IllegalStateException when Google primary email change conflicts with another user`() {
-        val existingGoogleUser = User(
+    fun `loginWithGoogle preserves initial email and LOCAL displayName when Google returns a different email`() {
+        val existingLocalUser = User(
             id = 10L,
-            authProvider = AuthProvider.GOOGLE,
-            providerId = "google-sub-10",
-            email = "old@gmail.com"
+            authProvider = AuthProvider.LOCAL,
+            providerId = "initial@naver.com",
+            email = "initial@naver.com",
+            displayName = "초기로컬닉네임"
         )
         val googleIdentity = UserIdentity(
             id = 100L,
-            user = existingGoogleUser,
+            user = existingLocalUser,
             provider = AuthProvider.GOOGLE,
             providerId = "google-sub-10"
-        )
-        val otherUser = User(
-            id = 20L,
-            authProvider = AuthProvider.LOCAL,
-            providerId = "taken@gmail.com",
-            email = "taken@gmail.com"
         )
         val testableAuthService = createAuthServiceWithGoogleUser(
             VerifiedGoogleUser(
                 subject = "google-sub-10",
-                email = "taken@gmail.com",
+                email = "linked@gmail.com",
                 emailVerified = true,
-                name = "유저",
-                picture = null
+                name = "구글이름",
+                picture = "https://example.com/avatar.jpg"
             )
         )
 
         given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-10"))
             .willReturn(Optional.of(googleIdentity))
-        given(userRepository.findByEmailIgnoreCase("taken@gmail.com"))
-            .willReturn(Optional.of(otherUser))
 
-        val ex = assertThrows<IllegalStateException> {
-            testableAuthService.loginWithGoogle("dummy-id-token", "Chrome")
-        }
+        val result = testableAuthService.loginWithGoogle("dummy-id-token", "Chrome")
 
-        assertEquals("이미 다른 계정에 사용 중인 이메일입니다.", ex.message)
+        assertEquals("initial@naver.com", result.user.email)
+        assertEquals("초기로컬닉네임", result.user.displayName)
+        assertEquals("https://example.com/avatar.jpg", result.user.profileImageUrl)
+    }
+
+    @Test
+    fun `loginWithGoogle preserves initial email while syncing Google profile for GOOGLE user`() {
+        val existingGoogleUser = User(
+            id = 11L,
+            authProvider = AuthProvider.GOOGLE,
+            providerId = "google-sub-11",
+            email = "old@gmail.com",
+            displayName = "예전이름"
+        )
+        val googleIdentity = UserIdentity(
+            id = 101L,
+            user = existingGoogleUser,
+            provider = AuthProvider.GOOGLE,
+            providerId = "google-sub-11"
+        )
+        val testableAuthService = createAuthServiceWithGoogleUser(
+            VerifiedGoogleUser(
+                subject = "google-sub-11",
+                email = "renamed@gmail.com",
+                emailVerified = true,
+                name = "새구글이름",
+                picture = "https://example.com/new.jpg"
+            )
+        )
+
+        given(userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, "google-sub-11"))
+            .willReturn(Optional.of(googleIdentity))
+
+        val result = testableAuthService.loginWithGoogle("dummy-id-token", "Chrome")
+
+        assertEquals("old@gmail.com", result.user.email)
+        assertEquals("새구글이름", result.user.displayName)
+        assertEquals("https://example.com/new.jpg", result.user.profileImageUrl)
     }
 }

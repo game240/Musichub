@@ -245,15 +245,18 @@ class AuthService(
     }
 
     private fun updateGoogleProfile(user: User, googleUser: VerifiedGoogleUser) {
-        if (user.email.trim().lowercase() != googleUser.email) {
-            val conflicting = userRepository.findByEmailIgnoreCase(googleUser.email)
-            if (conflicting.isPresent && conflicting.get().id != user.id) {
-                throw IllegalStateException("이미 다른 계정에 사용 중인 이메일입니다.")
+        // Keep initial signup email immutable; only sync Google display name / profile image
+        if (user.authProvider == AuthProvider.GOOGLE) {
+            user.displayName = googleUser.name ?: user.displayName
+            user.profileImageUrl = googleUser.picture ?: user.profileImageUrl
+        } else {
+            if (user.displayName.isNullOrBlank()) {
+                user.displayName = googleUser.name
+            }
+            if (user.profileImageUrl.isNullOrBlank()) {
+                user.profileImageUrl = googleUser.picture
             }
         }
-        user.email = googleUser.email
-        user.displayName = googleUser.name ?: user.displayName
-        user.profileImageUrl = googleUser.picture ?: user.profileImageUrl
     }
 
     private fun saveGoogleIdentity(user: User, googleSubject: String) {
