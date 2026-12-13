@@ -10,18 +10,21 @@ export const LandingProblem: React.FC = () => {
       icon: Disc,
       tag: '커버 & 미발매 음원',
       title: '내가 듣고 싶은 음원은 스트리밍에 없습니다',
+      mobileSummary: '커버·라이브·개인 데모 등 비유통 음원 재생 불가',
       desc: '커버 라이브, 개인 데모 트랙, 미발매 인디 음원은 정식 유통 음원이 아니라는 이유로 상용 스트리밍 앱에서 들을 수 없습니다.',
     },
     {
       icon: HardDrive,
       tag: '기기 이동과 용량 압박',
       title: '스마트폰에 옮기기는 여전히 번거롭습니다',
+      mobileSummary: '케이블·메신저 전송 번거로움 및 기기 용량 부족',
       desc: 'PC에서 구한 고음질 음원을 스마트폰에 넣으려면 케이블을 찾거나 메신저 나에게 보내기를 반복해야 하고, 기기 저장 용량은 늘 부족합니다.',
     },
     {
       icon: FolderSync,
       tag: '메타데이터 & 앨범아트 누락',
       title: '기기에 음악을 옮기면 정보와 커버가 뒤섞입니다',
+      mobileSummary: '파일 이동 시 앨범 커버 유실 및 곡 정보 깨짐',
       desc: '휴대폰이나 PC에 직접 파일을 넣으면 앨범 커버가 사라지거나 가수/곡명이 제각각 깨져, 곡마다 수작업으로 편집해야 하는 피로감이 큽니다.',
     },
   ];
@@ -64,10 +67,16 @@ export const LandingProblem: React.FC = () => {
                     <Icon className="w-4 h-4 md:w-5 md:h-5 text-neutral-400 group-hover:text-[#8590ed] transition-colors" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[10px] md:text-[11px] font-mono text-neutral-400 uppercase tracking-wider block mb-0.5 md:mb-1">
+                    <span className="hidden md:block text-[11px] font-mono text-neutral-400 uppercase tracking-wider mb-1">
                       {item.tag}
                     </span>
-                    <h3 className="text-sm md:text-base font-semibold text-white tracking-tight md:mb-2 leading-snug break-keep">
+                    <h3 className="md:hidden text-sm font-semibold text-white tracking-tight leading-snug break-keep">
+                      {item.tag}
+                    </h3>
+                    <p className="md:hidden mt-0.5 text-xs text-neutral-400 leading-snug break-keep">
+                      {item.mobileSummary}
+                    </p>
+                    <h3 className="hidden md:block text-base font-semibold text-white tracking-tight mb-2 leading-snug break-keep">
                       {item.title}
                     </h3>
                   </div>
