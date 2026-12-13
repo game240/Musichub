@@ -29,6 +29,8 @@ export const LibraryPage: React.FC = () => {
     currentTrack,
     isPlaying,
     playTrack,
+    unlockAudio,
+    replaceQueueKeepingCurrent,
     pause,
     addToQueue,
     addTracksToQueue,
@@ -55,6 +57,8 @@ export const LibraryPage: React.FC = () => {
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
   const [isBatchEditModalOpen, setIsBatchEditModalOpen] = useState(false);
   const [tracksForPlaylistModal, setTracksForPlaylistModal] = useState<MusicFileDto[] | null>(null);
+  const [preparingShuffleForSearch, setPreparingShuffleForSearch] = useState<string | null>(null);
+  const playbackRequestSeqRef = useRef(0);
 
   // Fetch track list incrementally (infinite scroll)
   const {
@@ -68,13 +72,16 @@ export const LibraryPage: React.FC = () => {
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
+    ensureAllTracks,
     loadMoreRef,
   } = useInfiniteMusicFiles({ searchQuery });
 
   const filteredTracks = tracks;
+  const isPreparingShufflePlay = preparingShuffleForSearch === normalizedSearch;
 
   useEffect(() => {
     lastSelectedTrackIndexRef.current = null;
+    playbackRequestSeqRef.current += 1;
   }, [normalizedSearch]);
 
   // Multi-select helpers
@@ -169,27 +176,78 @@ export const LibraryPage: React.FC = () => {
     },
   });
 
+  const expandQueueInBackground = (requestSeq: number, expectedTrackId: number) => {
+    if (!hasNextPage) {
+      return;
+    }
+
+    void ensureAllTracks()
+      .then((allTracks) => {
+        if (requestSeq !== playbackRequestSeqRef.current) {
+          return;
+        }
+        replaceQueueKeepingCurrent(allTracks, expectedTrackId);
+      })
+      .catch((err) => {
+        console.warn('Failed to load full library queue:', err);
+      });
+  };
+
   const handlePlay = (track: MusicFileDto) => {
-    playTrack(track, filteredTracks);
+    const requestSeq = ++playbackRequestSeqRef.current;
+    setPreparingShuffleForSearch(null);
+    void playTrack(track, filteredTracks);
+    expandQueueInBackground(requestSeq, track.id);
   };
 
   const handlePlayAll = () => {
     if (filteredTracks.length === 0) return;
-    playTrack(filteredTracks[0], {
+    const firstTrack = filteredTracks[0];
+    const requestSeq = ++playbackRequestSeqRef.current;
+    setPreparingShuffleForSearch(null);
+    void playTrack(firstTrack, {
       playlist: filteredTracks,
       targetIndex: 0,
       shuffle: false,
     });
+    expandQueueInBackground(requestSeq, firstTrack.id);
   };
 
-  const handleShufflePlay = () => {
-    if (filteredTracks.length === 0) return;
-    const randomIndex = Math.floor(Math.random() * filteredTracks.length);
-    playTrack(filteredTracks[randomIndex], {
-      playlist: filteredTracks,
-      targetIndex: randomIndex,
-      shuffle: true,
-    });
+  const handleShufflePlay = async () => {
+    if (filteredTracks.length === 0 || isPreparingShufflePlay) return;
+    const requestSeq = ++playbackRequestSeqRef.current;
+
+    if (!hasNextPage) {
+      const randomIndex = Math.floor(Math.random() * filteredTracks.length);
+      void playTrack(filteredTracks[randomIndex], {
+        playlist: filteredTracks,
+        targetIndex: randomIndex,
+        shuffle: true,
+      });
+      return;
+    }
+
+    unlockAudio();
+    setPreparingShuffleForSearch(normalizedSearch);
+    try {
+      const allTracks = await ensureAllTracks();
+      if (requestSeq !== playbackRequestSeqRef.current || allTracks.length === 0) {
+        return;
+      }
+      const randomIndex = Math.floor(Math.random() * allTracks.length);
+      void playTrack(allTracks[randomIndex], {
+        playlist: allTracks,
+        targetIndex: randomIndex,
+        shuffle: true,
+      });
+    } catch (err) {
+      console.error('Failed to prepare full shuffle playback:', err);
+      toast.error('전체 음원 목록을 불러오지 못했습니다.');
+    } finally {
+      if (requestSeq === playbackRequestSeqRef.current) {
+        setPreparingShuffleForSearch(null);
+      }
+    }
   };
 
   const handleUploadSuccess = () => {
@@ -339,6 +397,7 @@ export const LibraryPage: React.FC = () => {
           totalCount={totalTrackCount}
           currentTrackId={currentTrack?.id}
           isPlaying={isPlaying}
+          isShuffleLoading={isPreparingShufflePlay}
           downloadingTrackId={downloadingTrackId}
           selectedTrackIds={selectedTrackIds}
           isSelectionMode={isSelectionMode}

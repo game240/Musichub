@@ -306,6 +306,58 @@ class MusicFileServiceUpdateTest {
     }
 
     @Test
+    fun `listAllMusicFiles uses Korean priority sorting when unsorted or sorted by title asc`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+        val track = MusicFile(
+            id = 3L,
+            user = user,
+            storageKey = "k3",
+            fileName = "가나다.mp3",
+            fileSize = 300L,
+            title = "가나다"
+        )
+
+        given(musicFileRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(1L))
+            .willReturn(listOf(track))
+
+        val resultUnsorted = musicFileService.listAllMusicFiles(1L, Sort.unsorted())
+        assertEquals(1, resultUnsorted.size)
+
+        val resultTitleAsc = musicFileService.listAllMusicFiles(1L, Sort.by("title").ascending())
+        assertEquals(1, resultTitleAsc.size)
+
+        verify(musicFileRepository, Mockito.times(2)).findAllListByUserIdAndStatusOrderByKoreanPriority(1L)
+    }
+
+    @Test
+    fun `listAllMusicFiles trims search keyword and delegates non-title sort`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+        val track = MusicFile(
+            id = 4L,
+            user = user,
+            storageKey = "k4",
+            fileName = "밤편지.mp3",
+            fileSize = 400L,
+            title = "밤편지",
+            artist = "아이유"
+        )
+        val nonTitleSort = Sort.by("createdAt").descending()
+
+        given(musicFileRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(1L, "아이유"))
+            .willReturn(listOf(track))
+        given(musicFileRepository.findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, nonTitleSort))
+            .willReturn(emptyList())
+
+        val searchResult = musicFileService.listAllMusicFiles(1L, Sort.by("title").ascending(), "  아이유 ")
+        assertEquals(1, searchResult.size)
+        verify(musicFileRepository).searchAllListByUserIdAndStatusOrderByKoreanPriority(1L, "아이유")
+
+        val sortedResult = musicFileService.listAllMusicFiles(1L, nonTitleSort, "   ")
+        assertTrue(sortedResult.isEmpty())
+        verify(musicFileRepository).findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, nonTitleSort)
+    }
+
+    @Test
     fun `rewriteR2Tags fetches latest entity and preserves cleared metadata when saving SYNCED status`() {
         val user = User(id = 1L, providerId = "test", email = "test@test.com")
         // Stale snapshot before metadata update
