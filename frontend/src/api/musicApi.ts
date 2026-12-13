@@ -69,9 +69,16 @@ export const musicApi = {
     page: number = 0,
     size: number = 50,
     sort: string = 'title,asc',
+    search?: string,
   ): Promise<Page<MusicFileDto>> {
+    const trimmedSearch = search?.trim();
     const response = await apiClient.get<Page<MusicFileDto>>('/music-files', {
-      params: { page, size, sort },
+      params: {
+        page,
+        size,
+        sort,
+        ...(trimmedSearch ? { search: trimmedSearch } : {}),
+      },
     });
     return response.data;
   },

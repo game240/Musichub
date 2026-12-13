@@ -420,11 +420,19 @@ class MusicFileService(
     }
 
     @Transactional(readOnly = true)
-    fun listMusicFiles(userId: Long, pageable: Pageable): Page<MusicFile> {
+    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFile> {
+        val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
         val titleOrder = pageable.sort.getOrderFor("title")
         val isDefaultOrTitleSort = pageable.sort.isUnsorted || (titleOrder != null && titleOrder.direction == Sort.Direction.ASC)
 
-        return if (isDefaultOrTitleSort) {
+        return if (normalizedSearch != null) {
+            val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
+            musicFileRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
+                userId = userId,
+                search = normalizedSearch,
+                pageable = unsortedPageable
+            )
+        } else if (isDefaultOrTitleSort) {
             val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
             musicFileRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, unsortedPageable)
         } else {

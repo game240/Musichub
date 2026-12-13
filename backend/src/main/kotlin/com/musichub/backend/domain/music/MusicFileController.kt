@@ -174,9 +174,10 @@ class MusicFileController(
     @GetMapping
     fun listMusicFiles(
         @AuthenticationPrincipal user: UserPrincipal,
-        @PageableDefault(size = 30, sort = ["title"], direction = Sort.Direction.ASC) pageable: Pageable
+        @PageableDefault(size = 30, sort = ["title"], direction = Sort.Direction.ASC) pageable: Pageable,
+        @RequestParam(required = false) search: String? = null
     ): ResponseEntity<Page<MusicFileDto>> {
-        val page = musicFileService.listMusicFiles(user.id, pageable)
+        val page = musicFileService.listMusicFiles(user.id, pageable, search)
             .map { musicFileService.toDto(it, includeLyrics = false) }
         return ResponseEntity.ok(page)
     }

@@ -274,6 +274,38 @@ class MusicFileServiceUpdateTest {
     }
 
     @Test
+    fun `listMusicFiles trims search keyword and queries search repository method`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+        val track = MusicFile(
+            id = 2L,
+            user = user,
+            storageKey = "k2",
+            fileName = "밤편지.mp3",
+            fileSize = 200L,
+            title = "밤편지",
+            artist = "아이유"
+        )
+        val expectedPage = PageImpl(listOf(track))
+        val pageable = PageRequest.of(0, 50, Sort.by("title").ascending())
+
+        given(
+            musicFileRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
+                userId = 1L,
+                search = "아이유",
+                pageable = PageRequest.of(0, 50)
+            )
+        ).willReturn(expectedPage)
+
+        val result = musicFileService.listMusicFiles(1L, pageable, "  아이유  ")
+        assertEquals(1, result.totalElements)
+        verify(musicFileRepository).searchAllByUserIdAndStatusOrderByKoreanPriority(
+            userId = 1L,
+            search = "아이유",
+            pageable = PageRequest.of(0, 50)
+        )
+    }
+
+    @Test
     fun `rewriteR2Tags fetches latest entity and preserves cleared metadata when saving SYNCED status`() {
         val user = User(id = 1L, providerId = "test", email = "test@test.com")
         // Stale snapshot before metadata update
