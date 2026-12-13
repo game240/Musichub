@@ -7,6 +7,7 @@ import { Checkbox } from '../../../atoms/Checkbox';
 
 export interface TrackTableProps {
   tracks: MusicFileDto[];
+  totalCount?: number;
   currentTrackId?: number;
   isPlaying: boolean;
   downloadingTrackId?: number | null;
@@ -28,10 +29,12 @@ export interface TrackTableProps {
   emptyTitle?: string;
   emptyDescription?: string;
   emptyActionLabel?: string;
+  footer?: React.ReactNode;
 }
 
 export const TrackTable: React.FC<TrackTableProps> = ({
   tracks,
+  totalCount,
   currentTrackId,
   isPlaying,
   downloadingTrackId,
@@ -53,6 +56,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   emptyTitle,
   emptyDescription,
   emptyActionLabel,
+  footer,
 }) => {
   if (tracks.length === 0) {
     if (isFiltered) {
@@ -73,6 +77,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
     );
   }
 
+  const displayTotalCount = totalCount ?? tracks.length;
   const isAllSelected = tracks.length > 0 && tracks.every((t) => selectedTrackIds.has(t.id));
   const isIndeterminate = !isAllSelected && tracks.some((t) => selectedTrackIds.has(t.id));
   const showMasterCheckbox = isSelectionMode || isAllSelected || isIndeterminate;
@@ -84,7 +89,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
           <span className="text-xs text-neutral-400 border border-white/10 bg-white/[0.03] px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 min-w-0">
             <Music className="w-3.5 h-3.5 text-[#5e6ad2] shrink-0" />
             <span className="truncate">
-              {isFiltered ? `검색 결과 ${tracks.length}곡` : `총 ${tracks.length}곡`}
+              {isFiltered ? `검색 결과 ${displayTotalCount}곡` : `총 ${displayTotalCount}곡`}
             </span>
           </span>
 
@@ -197,6 +202,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
           </tbody>
         </table>
       </div>
+      {footer}
     </div>
   );
 };

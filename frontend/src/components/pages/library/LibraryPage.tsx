@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { UploadCloud, RefreshCw } from 'lucide-react';
 import { YoutubeIcon } from '../../atoms/YoutubeIcon';
 import { musicApi } from '../../../api/musicApi';
@@ -7,8 +7,10 @@ import type { MusicFileDto } from '../../../types/music';
 import { usePlayerStore } from '../../../stores/playerStore';
 import { useAuthStore } from '../../../stores/authStore';
 import { SearchInput } from '../../molecules/SearchInput';
+import { InfiniteScrollStatus } from '../../molecules/InfiniteScrollStatus';
 import { Button } from '../../atoms/Button';
 import { Tooltip } from '../../atoms/Tooltip';
+import { useInfiniteMusicFiles } from '../../../utils/useInfiniteMusicFiles';
 import { TrackTable } from './track/TrackTable';
 import { TrackTableSkeleton } from './track/TrackTableSkeleton';
 import { UploadModal } from './upload/UploadModal';
@@ -59,35 +61,26 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
   const [isBatchEditModalOpen, setIsBatchEditModalOpen] = useState(false);
   const [tracksForPlaylistModal, setTracksForPlaylistModal] = useState<MusicFileDto[] | null>(null);
 
-  // Fetch track list
+  // Fetch track list incrementally (infinite scroll)
   const {
-    data: pageData,
+    tracks,
+    totalTrackCount,
+    normalizedSearch,
     isLoading,
     isRefetching,
     refetch,
-  } = useQuery({
-    queryKey: ['music-files'],
-    queryFn: () => musicApi.listMusicFiles(0, 100),
-  });
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    loadMoreRef,
+  } = useInfiniteMusicFiles({ searchQuery });
 
-  const tracks = useMemo(() => {
-    return pageData?.content || [];
-  }, [pageData?.content]);
+  const filteredTracks = tracks;
 
-  // Filter tracks by title, artist, or album
-  const filteredTracks = useMemo(() => {
-    if (!searchQuery.trim()) {
-      return tracks;
-    }
-    const q = searchQuery.toLowerCase();
-    return tracks.filter((t) => {
-      const matchTitle = t.title ? t.title.toLowerCase().includes(q) : false;
-      const matchArtist = t.artist ? t.artist.toLowerCase().includes(q) : false;
-      const matchAlbum = t.album ? t.album.toLowerCase().includes(q) : false;
-      const matchFile = t.fileName.toLowerCase().includes(q);
-      return matchTitle || matchArtist || matchAlbum || matchFile;
-    });
-  }, [tracks, searchQuery]);
+  useEffect(() => {
+    lastSelectedTrackIndexRef.current = null;
+  }, [normalizedSearch]);
 
   // Multi-select helpers
   const clearSelection = useCallback(() => {
@@ -321,7 +314,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
                 refetch();
               }}
               className={`p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.05] transition-colors cursor-pointer shrink-0 ${
-                isRefetching ? 'animate-spin' : ''
+                isRefetching && !isFetchingNextPage ? 'animate-spin' : ''
               }`}
             >
               <RefreshCw className="w-4 h-4" />
@@ -360,6 +353,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
       ) : (
         <TrackTable
           tracks={filteredTracks}
+          totalCount={totalTrackCount}
           currentTrackId={currentTrack?.id}
           isPlaying={isPlaying}
           downloadingTrackId={downloadingTrackId}
@@ -379,9 +373,24 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
           }}
           onToggleSelect={toggleSelectTrack}
           onToggleSelectAll={toggleSelectAll}
-          isFiltered={searchQuery.trim().length > 0}
+          isFiltered={normalizedSearch.length > 0}
+          footer={
+            <InfiniteScrollStatus
+              hasMore={hasNextPage}
+              isLoading={isFetchingNextPage}
+              isError={isFetchNextPageError}
+              onRetry={() => fetchNextPage()}
+              loadingLabel="음원을 더 불러오는 중..."
+              errorLabel="음원을 더 불러오지 못했습니다."
+              idleLabel={`스크롤하면 다음 음원을 불러옵니다 (${tracks.length} / ${totalTrackCount})`}
+            />
+          }
         />
       )}
+
+      {!isLoading && hasNextPage ? (
+        <div ref={loadMoreRef} className="h-1 w-full" aria-hidden="true" />
+      ) : null}
 
       {/* Floating Batch Action Bar */}
       <BatchActionBar
