@@ -23,6 +23,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.time.Duration
 import java.util.Optional
 
 class MusicFileDirectUploadTest {
@@ -37,6 +38,11 @@ class MusicFileDirectUploadTest {
     private fun anyInputStream(): InputStream {
         any(InputStream::class.java)
         return ByteArrayInputStream(ByteArray(0))
+    }
+
+    private fun anyDuration(): Duration {
+        any(Duration::class.java)
+        return Duration.ZERO
     }
 
     @BeforeEach
@@ -65,7 +71,7 @@ class MusicFileDirectUploadTest {
         given(musicFileRepository.sumTotalFileSize()).willReturn(0L)
         given(musicFileRepository.sumFileSizeByUserId(5L)).willReturn(0L)
         given(userRepository.findById(5L)).willReturn(Optional.of(user))
-        given(storageService.generatePresignedPutUrl(anyString(), anyString(), any()))
+        given(storageService.generatePresignedPutUrl(anyString(), anyString(), anyDuration()))
             .willReturn("https://r2.test.com/put")
 
         val result = musicFileService.initiateDirectUpload(5L, "demo.flac", "audio/flac", 1024L)
@@ -104,8 +110,14 @@ class MusicFileDirectUploadTest {
             AudioMetadata(
                 title = "Track",
                 artist = "Artist",
+                album = null,
+                year = null,
+                genre = null,
+                trackNumber = null,
+                durationMs = null,
                 artwork = byteArrayOf(1, 2, 3),
-                artworkMimeType = "image/png"
+                artworkMimeType = "image/png",
+                tagVersion = null
             )
         )
         given(musicFileRepository.save(any(MusicFile::class.java))).willAnswer { it.getArgument<MusicFile>(0) }

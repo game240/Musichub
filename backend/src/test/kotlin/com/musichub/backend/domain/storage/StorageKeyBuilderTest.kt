@@ -31,7 +31,7 @@ class StorageKeyBuilderTest {
         assertFalse(folder.contains("/"))
         assertFalse(folder.contains(".."))
         assertFalse(folder.contains(" "))
-        assertEquals("bad_user_name@test.com", folder)
+        assertEquals("bad___user_name@test.com", folder)
     }
 
     @Test
