@@ -4,6 +4,5 @@ Allow: /privacy
 Allow: /terms
 Disallow: /api/
 Disallow: /admin/
-Disallow: /extractions/
 
 Sitemap: https://dameum.cloud/sitemap.xml

@@ -615,8 +615,7 @@ class AudioEditorService(
                 artworkStorageKey = clonedArtworkKey,
                 artworkMimeType = clonedArtworkMime,
                 status = MusicFileStatus.ACTIVE,
-                tagSyncStatus = TagSyncStatus.SYNCED,
-                extractedByPlatform = source.extractedByPlatform
+                tagSyncStatus = TagSyncStatus.SYNCED
             )
 
             user.addStorageUsage(rendered.fileSize)

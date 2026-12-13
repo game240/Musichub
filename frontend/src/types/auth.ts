@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'DOWNLOADER' | null;
+export type UserRole = 'ADMIN' | null;
 
 export interface UserDto {
   id: number;

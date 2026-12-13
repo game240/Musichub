@@ -13,7 +13,6 @@ import { HomePlaylistsSection } from './cards/HomePlaylistsSection';
 export interface HomePageProps {
   onNavigateLibrary: () => void;
   onNavigatePlaylist: (playlistId: number) => void;
-  onNavigateExtraction?: () => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary, onNavigatePlaylist }) => {

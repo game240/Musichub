@@ -58,12 +58,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
       adminApi.updateUserRole(userId, role),
     onSuccess: (updatedUser, variables) => {
       queryClient.invalidateQueries({ queryKey: ['adminUsers'] });
-      const roleLabel =
-        variables.role === 'ADMIN'
-          ? '관리자'
-          : variables.role === 'DOWNLOADER'
-            ? '다운로더'
-            : '일반 사용자';
+      const roleLabel = variables.role === 'ADMIN' ? '관리자' : '일반 사용자';
       addToast(
         `${updatedUser.displayName || updatedUser.email}님의 권한이 [${roleLabel}]로 변경되었습니다.`,
         'success',

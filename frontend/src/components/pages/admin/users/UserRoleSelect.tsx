@@ -13,7 +13,6 @@ export interface UserRoleSelectProps {
 
 const ROLE_OPTIONS: Array<{ value: UserRole; label: string; desc: string }> = [
   { value: null, label: '일반 사용자', desc: '스트리밍 / 업로드 / 재생목록' },
-  { value: 'DOWNLOADER', label: '다운로더', desc: '기본 기능 + 음원 다운로드' },
   { value: 'ADMIN', label: '최고 관리자', desc: '모든 권한 + 유저 관리' },
 ];
 
