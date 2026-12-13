@@ -20,13 +20,13 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
   return (
     <section
       ref={ref}
-      className={`relative pt-32 pb-20 md:pt-40 md:pb-28 px-4 md:px-6 overflow-hidden transition-all duration-700 ease-out ${
+      className={`relative pt-24 pb-12 md:pt-40 md:pb-28 px-4 md:px-6 overflow-hidden transition-all duration-700 ease-out ${
         isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
       }`}
     >
       <div className="max-w-4xl mx-auto text-center flex flex-col items-center">
         {/* Top Minimal Pill Badge */}
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.08] bg-white/[0.03] text-neutral-300 text-xs font-medium mb-6 backdrop-blur-md max-w-full break-keep text-center">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.08] bg-white/[0.03] text-neutral-300 text-xs font-medium mb-4 md:mb-6 backdrop-blur-md max-w-full break-keep text-center">
           <span className="w-1.5 h-1.5 rounded-full bg-[#5e6ad2] shrink-0" />
           <span className="truncate">개인 소장 음원을 위한 나만의 클라우드 보관함</span>
         </div>
@@ -42,20 +42,20 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
         </h1>
 
         {/* Secondary Tagline */}
-        <p className="mt-4 text-lg sm:text-2xl md:text-3xl font-semibold tracking-tight text-neutral-300 max-w-3xl leading-[1.3] break-keep">
+        <p className="mt-3 md:mt-4 text-base sm:text-2xl md:text-3xl font-semibold tracking-tight text-neutral-300 max-w-3xl leading-[1.35] break-keep">
           스트리밍에 없는 음악도,{' '}
           <span className="text-neutral-400">어디서나 나만의 플레이리스트로.</span>
         </p>
 
         {/* Subhead */}
-        <p className="mt-4 text-sm sm:text-base md:text-lg text-neutral-400 max-w-2xl leading-relaxed font-normal break-keep">
+        <p className="mt-2.5 md:mt-4 text-xs sm:text-base md:text-lg text-neutral-400 max-w-2xl leading-relaxed font-normal break-keep">
           스트리밍 앱에 없는 커버곡, 라이브, 소장 음원까지.
           <br className="hidden sm:inline" /> 초고속 개인 클라우드 보관함에서 원본 음질 그대로,
           어디서나 끊김 없이 스트리밍하세요.
         </p>
 
         {/* CTA Button Group */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+        <div className="mt-6 md:mt-8 flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
           <Button
             onClick={onStart}
             className="w-full sm:w-auto text-sm !h-11 !px-6 bg-[#5e6ad2] hover:bg-[#6f7cf4] text-white shadow-xl shadow-[#5e6ad2]/20 font-medium"
@@ -75,7 +75,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
         </div>
 
         {/* Micro Value Highlights */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-y-2 gap-x-4 sm:gap-6 text-xs text-neutral-400">
+        <div className="mt-5 md:mt-8 flex flex-wrap items-center justify-center gap-y-1.5 gap-x-3 sm:gap-6 text-[11px] sm:text-xs text-neutral-400">
           <div className="flex items-center gap-1.5">
             <Cloud className="w-3.5 h-3.5 text-[#5e6ad2] shrink-0" />
             <span>영구 무료 10GB 클라우드 스토리지</span>
@@ -91,7 +91,7 @@ export const LandingHero: React.FC<LandingHeroProps> = ({ onStart }) => {
         </div>
 
         {/* Player UI Mockup */}
-        <div className="mt-12 md:mt-16 w-full">
+        <div className="mt-8 md:mt-16 w-full">
           <PlayerMockup />
         </div>
       </div>

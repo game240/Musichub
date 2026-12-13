@@ -31,13 +31,13 @@ export const LandingAudioEditor: React.FC = () => {
     <section
       id="audio-editor"
       ref={ref}
-      className={`py-20 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#090a0b] transition-all duration-700 ease-out ${
+      className={`py-12 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#090a0b] transition-all duration-700 ease-out ${
         isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
       }`}
     >
       <div className="max-w-6xl mx-auto">
         {/* Section Header */}
-        <div className="text-center max-w-2xl mx-auto mb-12 md:mb-16">
+        <div className="text-center max-w-2xl mx-auto mb-7 md:mb-16">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-[#8590ed] text-xs font-medium mb-3">
             <Scissors className="w-3 h-3 shrink-0" />
             <span>브라우저 내장 오디오 편집기</span>
@@ -46,27 +46,38 @@ export const LandingAudioEditor: React.FC = () => {
             라이브 앞뒤 멘트 컷부터 음량 증폭까지,
             <br className="hidden sm:inline" /> 브라우저에서 바로 다듬으세요.
           </h2>
-          <p className="mt-3 text-sm md:text-base text-neutral-400 leading-relaxed break-keep">
-            별도의 편집 프로그램을 켜고 다시 업로드할 필요가 없습니다. 보관함 속 음원을 파형으로
-            보며 자르기, 볼륨 조절, 페이드 효과까지 한 번에 처리할 수 있습니다.
+          <p className="mt-2.5 md:mt-3 text-xs sm:text-sm md:text-base text-neutral-400 leading-relaxed break-keep">
+            별도의 편집 프로그램을 켜고 다시 업로드할 필요가 없습니다. 보관함 속 음원을{' '}
+            <span className="text-[#8590ed] font-medium md:text-neutral-400 md:font-normal">
+              파형으로 보며 자르기
+            </span>
+            ,{' '}
+            <span className="text-[#8590ed] font-medium md:text-neutral-400 md:font-normal">
+              볼륨 조절
+            </span>
+            ,{' '}
+            <span className="text-[#8590ed] font-medium md:text-neutral-400 md:font-normal">
+              페이드 효과
+            </span>
+            까지 한 번에 처리할 수 있습니다.
           </p>
         </div>
 
         {/* Interactive Mockup + Capability Breakdown */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-10 items-center">
           {/* Left: Interactive Editor Preview */}
           <div className="lg:col-span-7">
             <AudioEditorMockup />
           </div>
 
-          {/* Right: 3 Core Capabilities */}
-          <div className="lg:col-span-5 flex flex-col gap-3.5">
+          {/* Right: 3 Core Capabilities (hidden on mobile; highlighted in header copy) */}
+          <div className="hidden md:flex lg:col-span-5 flex-col gap-3.5">
             {highlights.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <div
                   key={idx}
-                  className="group rounded-2xl border border-white/[0.08] hover:border-white/[0.16] bg-[#0e0f11] hover:bg-[#121316] p-4 sm:p-5 transition-all duration-300"
+                  className="group rounded-2xl border border-white/[0.08] hover:border-white/[0.16] bg-[#0e0f11] hover:bg-[#121316] p-5 transition-all duration-300"
                 >
                   <div className="flex items-start gap-3.5">
                     <div className="w-9 h-9 rounded-xl bg-[#5e6ad2]/10 border border-[#5e6ad2]/20 flex items-center justify-center text-[#8590ed] shrink-0 mt-0.5">
@@ -74,7 +85,7 @@ export const LandingAudioEditor: React.FC = () => {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                        <h3 className="text-sm sm:text-base font-semibold text-white tracking-tight break-keep">
+                        <h3 className="text-base font-semibold text-white tracking-tight break-keep">
                           {item.title}
                         </h3>
                         <span className="text-[10px] font-mono text-[#9aa5f8] bg-[#5e6ad2]/10 border border-[#5e6ad2]/20 px-2 py-0.5 rounded-full shrink-0">

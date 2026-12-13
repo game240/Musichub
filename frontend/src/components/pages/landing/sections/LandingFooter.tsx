@@ -7,7 +7,7 @@ interface LandingFooterProps {
 
 export const LandingFooter: React.FC<LandingFooterProps> = ({ onNavigateLegal }) => {
   return (
-    <footer className="border-t border-white/[0.08] bg-[#070809] py-12 px-4 md:px-6 text-xs text-neutral-400">
+    <footer className="border-t border-white/[0.08] bg-[#070809] py-8 md:py-12 px-4 md:px-6 text-xs text-neutral-400">
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
         {/* Left: Brand */}
         <div className="flex items-center gap-2">

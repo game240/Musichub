@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, X, Shield, Zap } from 'lucide-react';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingSolution: React.FC = () => {
   const { ref, isVisible } = useScrollReveal();
+  const [mobileCompareTarget, setMobileCompareTarget] = useState<'streaming' | 'local'>(
+    'streaming',
+  );
 
   const comparisonRows = [
     {
@@ -31,13 +34,13 @@ export const LandingSolution: React.FC = () => {
     <section
       id="solution"
       ref={ref}
-      className={`py-20 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#08090a] transition-all duration-700 ease-out ${
+      className={`py-12 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#08090a] transition-all duration-700 ease-out ${
         isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
       }`}
     >
       <div className="max-w-6xl mx-auto">
         {/* Section Header */}
-        <div className="text-center max-w-2xl mx-auto mb-14 md:mb-18">
+        <div className="text-center max-w-2xl mx-auto mb-7 md:mb-18">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#5e6ad2]/30 bg-[#5e6ad2]/10 text-[#8590ed] text-xs font-medium mb-3">
             <Zap className="w-3 h-3" />
             <span>담음만의 강점</span>
@@ -47,10 +50,36 @@ export const LandingSolution: React.FC = () => {
             <br />
             나만의 음악으로 온전히 채우는 공간.
           </h2>
-          <p className="mt-3 text-sm md:text-base text-neutral-400">
+          <p className="mt-2.5 md:mt-3 text-xs sm:text-sm md:text-base text-neutral-400">
             번거로운 파일 복사나 기기 용량 걱정 없이, 매달 나가는 구독료 부담 없이 온전히 내 음악을
             즐기세요.
           </p>
+        </div>
+
+        {/* Mobile Compare Target Tabs */}
+        <div className="md:hidden grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0d0e10] border border-white/[0.08] mb-3">
+          <button
+            type="button"
+            onClick={() => setMobileCompareTarget('streaming')}
+            className={`py-2 px-3 rounded-lg text-xs font-medium transition-colors ${
+              mobileCompareTarget === 'streaming'
+                ? 'bg-[#5e6ad2]/20 text-white border border-[#5e6ad2]/30'
+                : 'text-neutral-400 hover:text-neutral-200 border border-transparent'
+            }`}
+          >
+            vs 일반 스트리밍
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileCompareTarget('local')}
+            className={`py-2 px-3 rounded-lg text-xs font-medium transition-colors ${
+              mobileCompareTarget === 'local'
+                ? 'bg-[#5e6ad2]/20 text-white border border-[#5e6ad2]/30'
+                : 'text-neutral-400 hover:text-neutral-200 border border-transparent'
+            }`}
+          >
+            vs 내 기기 보관
+          </button>
         </div>
 
         {/* Comparison Table / Matrix */}
@@ -75,12 +104,14 @@ export const LandingSolution: React.FC = () => {
                 className="grid grid-cols-1 md:grid-cols-12 text-xs md:text-sm hover:bg-white/[0.02] transition-colors"
               >
                 {/* Category */}
-                <div className="md:col-span-3 p-4 md:px-5 font-semibold md:font-medium text-white bg-white/[0.02] md:bg-transparent border-b md:border-b-0 border-white/[0.04] flex items-center">
+                <div className="md:col-span-3 px-4 py-3 md:p-4 md:px-5 font-semibold md:font-medium text-white bg-white/[0.02] md:bg-transparent border-b md:border-b-0 border-white/[0.04] flex items-center">
                   <span className="text-sm md:text-sm tracking-tight">{row.category}</span>
                 </div>
 
                 {/* Local Storage */}
-                <div className="md:col-span-3 px-4 pt-3 pb-2 md:py-4 md:px-5 text-neutral-400 flex items-start gap-2">
+                <div
+                  className={`${mobileCompareTarget === 'local' ? 'flex' : 'hidden'} md:flex md:col-span-3 px-4 pt-3 pb-1.5 md:py-4 md:px-5 text-neutral-400 items-start gap-2`}
+                >
                   <X className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
                     <span className="md:hidden text-[10px] text-neutral-400 font-mono mb-0.5">
@@ -91,7 +122,9 @@ export const LandingSolution: React.FC = () => {
                 </div>
 
                 {/* Commercial Streaming */}
-                <div className="md:col-span-3 px-4 py-2 md:py-4 md:px-5 text-neutral-400 flex items-start gap-2">
+                <div
+                  className={`${mobileCompareTarget === 'streaming' ? 'flex' : 'hidden'} md:flex md:col-span-3 px-4 pt-3 pb-1.5 md:py-4 md:px-5 text-neutral-400 items-start gap-2`}
+                >
                   <X className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
                     <span className="md:hidden text-[10px] text-neutral-400 font-mono mb-0.5">
@@ -104,7 +137,7 @@ export const LandingSolution: React.FC = () => {
                 </div>
 
                 {/* 담음 */}
-                <div className="md:col-span-3 p-3 sm:p-4 md:py-4 md:px-5 text-neutral-200 bg-[#5e6ad2]/[0.08] md:bg-[#5e6ad2]/[0.03] md:border-l border-[#5e6ad2]/20 md:border-white/[0.06] rounded-xl md:rounded-none m-3 md:m-0 flex items-start gap-2 border md:border-0 md:border-l">
+                <div className="md:col-span-3 p-3 sm:p-4 md:py-4 md:px-5 text-neutral-200 bg-[#5e6ad2]/[0.08] md:bg-[#5e6ad2]/[0.03] md:border-l border-[#5e6ad2]/20 md:border-white/[0.06] rounded-xl md:rounded-none mx-3 my-2.5 md:m-0 flex items-start gap-2 border md:border-0 md:border-l">
                   <Check className="w-4 h-4 text-[#5e6ad2] flex-shrink-0 mt-0.5" />
                   <div className="flex flex-col">
                     <span className="md:hidden text-[10px] text-[#8590ed] font-mono mb-0.5 font-semibold">
@@ -120,14 +153,14 @@ export const LandingSolution: React.FC = () => {
           </div>
 
           {/* Bottom Security / Trust Footer note */}
-          <div className="p-4 md:px-6 border-t border-white/[0.08] bg-white/[0.01] flex flex-col sm:flex-row items-center justify-between text-xs text-neutral-400 gap-3 text-center sm:text-left">
+          <div className="p-3.5 md:p-4 md:px-6 border-t border-white/[0.08] bg-white/[0.01] flex flex-col sm:flex-row items-center justify-between text-xs text-neutral-400 gap-2 sm:gap-3 text-center sm:text-left">
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-[#5e6ad2] flex-shrink-0" />
               <span className="break-keep">
                 글로벌 클라우드 인프라 기반의 독립 저장소로 안전하게 암호화 보관됩니다.
               </span>
             </div>
-            <span className="font-mono text-[11px] text-neutral-400 shrink-0">
+            <span className="hidden sm:inline font-mono text-[11px] text-neutral-400 shrink-0">
               Unlimited Free Streaming
             </span>
           </div>

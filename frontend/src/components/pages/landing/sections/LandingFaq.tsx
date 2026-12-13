@@ -4,7 +4,8 @@ import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingFaq: React.FC = () => {
   const { ref, isVisible } = useScrollReveal();
-  const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [showAllMobile, setShowAllMobile] = useState(false);
 
   const faqs = [
     {
@@ -41,13 +42,13 @@ export const LandingFaq: React.FC = () => {
     <section
       id="faq"
       ref={ref}
-      className={`py-20 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#090a0b] transition-all duration-700 ease-out ${
+      className={`py-12 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#090a0b] transition-all duration-700 ease-out ${
         isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
       }`}
     >
       <div className="max-w-3xl mx-auto">
         {/* Section Header */}
-        <div className="text-center mb-12">
+        <div className="text-center mb-7 md:mb-12">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/[0.08] bg-white/[0.03] text-neutral-300 text-xs font-medium mb-3">
             <HelpCircle className="w-3.5 h-3.5 text-[#5e6ad2]" />
             <span>Frequently Asked Questions</span>
@@ -55,7 +56,7 @@ export const LandingFaq: React.FC = () => {
           <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
             자주 묻는 질문
           </h2>
-          <p className="mt-2 text-sm text-neutral-400">
+          <p className="mt-2 text-xs sm:text-sm text-neutral-400">
             담음 이용 및 보안에 대해 궁금한 점을 확인하세요.
           </p>
         </div>
@@ -64,14 +65,18 @@ export const LandingFaq: React.FC = () => {
         <div className="divide-y divide-white/[0.06] border border-white/[0.08] rounded-2xl bg-[#0d0e10] overflow-hidden">
           {faqs.map((faq, idx) => {
             const isOpen = openIndex === idx;
+            const hiddenOnMobile = !showAllMobile && idx >= 4;
             return (
-              <div key={idx} className="transition-colors hover:bg-white/[0.01]">
+              <div
+                key={idx}
+                className={`transition-colors hover:bg-white/[0.01] ${hiddenOnMobile ? 'hidden md:block' : ''}`}
+              >
                 <button
                   type="button"
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
-                  className="w-full py-4.5 px-5 md:px-6 flex items-center justify-between text-left gap-4"
+                  className="w-full py-3.5 md:py-4.5 px-4 md:px-6 flex items-center justify-between text-left gap-4"
                 >
-                  <span className="text-sm md:text-base font-medium text-white tracking-tight">
+                  <span className="text-xs sm:text-sm md:text-base font-medium text-white tracking-tight">
                     {faq.q}
                   </span>
                   <ChevronDown
@@ -82,13 +87,23 @@ export const LandingFaq: React.FC = () => {
                 </button>
 
                 {isOpen ? (
-                  <div className="px-5 md:px-6 pb-5 text-xs md:text-sm text-neutral-400 leading-relaxed font-normal animate-fadeIn">
+                  <div className="px-4 md:px-6 pb-4 md:pb-5 text-xs md:text-sm text-neutral-400 leading-relaxed font-normal animate-fadeIn">
                     {faq.a}
                   </div>
                 ) : null}
               </div>
             );
           })}
+
+          {faqs.length > 4 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllMobile((prev) => !prev)}
+              className="md:hidden w-full py-3 text-xs font-medium text-neutral-400 hover:text-white bg-white/[0.01] transition-colors"
+            >
+              {showAllMobile ? '질문 접기' : `질문 더보기 (+${faqs.length - 4})`}
+            </button>
+          ) : null}
         </div>
       </div>
     </section>

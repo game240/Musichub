@@ -99,12 +99,12 @@ export const PlayerMockup: React.FC = () => {
       </div>
 
       {/* Main Player Display */}
-      <div className="p-5 md:p-6 flex flex-col md:flex-row items-center gap-5 border-b border-white/[0.06] bg-white/[0.02]">
+      <div className="p-4 md:p-6 flex flex-col md:flex-row items-center gap-3.5 md:gap-5 border-b border-white/[0.06] bg-white/[0.02]">
         {/* Album Artwork */}
-        <div className="relative w-28 h-28 md:w-32 md:h-32 rounded-xl overflow-hidden bg-[#18191d] border border-white/10 flex-shrink-0 shadow-lg group">
+        <div className="relative w-20 h-20 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-xl overflow-hidden bg-[#18191d] border border-white/10 flex-shrink-0 shadow-lg group">
           <div className="absolute inset-0 flex items-center justify-center">
             <Disc3
-              className={`w-14 h-14 text-white/70 ${isPlaying ? 'animate-spin' : ''}`}
+              className={`w-10 h-10 sm:w-14 sm:h-14 text-white/70 ${isPlaying ? 'animate-spin' : ''}`}
               style={{ animationDuration: '8s' }}
             />
           </div>
@@ -144,7 +144,7 @@ export const PlayerMockup: React.FC = () => {
           </div>
 
           {/* Control Buttons */}
-          <div className="flex items-center justify-between mt-3">
+          <div className="flex items-center justify-center sm:justify-between mt-3">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -192,7 +192,8 @@ export const PlayerMockup: React.FC = () => {
       <div className="divide-y divide-white/[0.04] bg-[#0c0d0e]">
         <div className="px-4 py-2 text-[11px] text-neutral-500 font-medium uppercase tracking-wider flex items-center gap-1.5">
           <Music2 className="w-3.5 h-3.5 text-[#5e6ad2]" />
-          <span>보관함 재생 대기열 ({MOCK_TRACKS.length}곡)</span>
+          <span className="sm:hidden">보관함 재생 대기열 (2곡)</span>
+          <span className="hidden sm:inline">보관함 재생 대기열 ({MOCK_TRACKS.length}곡)</span>
         </div>
         {MOCK_TRACKS.map((track, idx) => {
           const isCurrent = idx === selectedTrackIndex;
@@ -203,7 +204,7 @@ export const PlayerMockup: React.FC = () => {
                 setSelectedTrackIndex(idx);
                 setIsPlaying(true);
               }}
-              className={`px-4 py-2.5 flex items-center justify-between text-xs transition-colors cursor-pointer ${
+              className={`px-4 py-2.5 ${idx >= 2 ? 'hidden sm:flex' : 'flex'} items-center justify-between text-xs transition-colors cursor-pointer ${
                 isCurrent ? 'bg-[#5e6ad2]/10 text-white' : 'hover:bg-white/[0.03] text-neutral-300'
               }`}
             >
