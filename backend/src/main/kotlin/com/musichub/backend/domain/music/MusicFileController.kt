@@ -10,6 +10,7 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
+import org.springframework.data.web.SortDefault
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -180,6 +181,17 @@ class MusicFileController(
         val page = musicFileService.listMusicFiles(user.id, pageable, search)
             .map { musicFileService.toDto(it, includeLyrics = false) }
         return ResponseEntity.ok(page)
+    }
+
+    @GetMapping("/all")
+    fun listAllMusicFiles(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @SortDefault(sort = ["title"], direction = Sort.Direction.ASC) sort: Sort,
+        @RequestParam(required = false) search: String? = null
+    ): ResponseEntity<List<MusicFileDto>> {
+        val tracks = musicFileService.listAllMusicFiles(user.id, sort, search)
+            .map { musicFileService.toDto(it, includeLyrics = false) }
+        return ResponseEntity.ok(tracks)
     }
 
     @GetMapping("/{id}")

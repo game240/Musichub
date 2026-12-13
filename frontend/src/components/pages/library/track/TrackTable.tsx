@@ -4,12 +4,14 @@ import type { MusicFileDto } from '../../../../types/music';
 import { TrackRow } from './TrackRow';
 import { EmptyState } from '../../../molecules/EmptyState';
 import { Checkbox } from '../../../atoms/Checkbox';
+import { Spinner } from '../../../atoms/Spinner';
 
 export interface TrackTableProps {
   tracks: MusicFileDto[];
   totalCount?: number;
   currentTrackId?: number;
   isPlaying: boolean;
+  isShuffleLoading?: boolean;
   downloadingTrackId?: number | null;
   selectedTrackIds?: Set<number>;
   isSelectionMode?: boolean;
@@ -37,6 +39,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({
   totalCount,
   currentTrackId,
   isPlaying,
+  isShuffleLoading = false,
   downloadingTrackId,
   selectedTrackIds = new Set(),
   isSelectionMode = false,
@@ -111,9 +114,14 @@ export const TrackTable: React.FC<TrackTableProps> = ({
               <button
                 type="button"
                 onClick={onShufflePlay}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer whitespace-nowrap"
+                disabled={isShuffleLoading}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-wait"
               >
-                <Shuffle className="w-3 h-3 text-neutral-400" />
+                {isShuffleLoading ? (
+                  <Spinner size="sm" className="w-3 h-3 text-[#8590ea]" />
+                ) : (
+                  <Shuffle className="w-3 h-3 text-neutral-400" />
+                )}
                 <span>
                   셔플<span className="hidden sm:inline"> 재생</span>
                 </span>

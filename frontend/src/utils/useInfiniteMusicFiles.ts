@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { musicApi } from '../api/musicApi';
 import type { MusicFileDto } from '../types/music';
 import { useDebounce } from './useDebounce';
@@ -21,6 +21,7 @@ export function useInfiniteMusicFiles({
 }: UseInfiniteMusicFilesOptions) {
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const queryClient = useQueryClient();
 
   const debouncedSearch = useDebounce(searchQuery, debounceMs);
   const normalizedSearch = debouncedSearch.trim();
@@ -60,6 +61,17 @@ export function useInfiniteMusicFiles({
   }, [infiniteData]);
 
   const totalTrackCount = infiniteData?.pages[0]?.totalElements ?? tracks.length;
+
+  const ensureAllTracks = useCallback(async (): Promise<MusicFileDto[]> => {
+    if (!hasNextPage) {
+      return tracks;
+    }
+
+    return queryClient.ensureQueryData({
+      queryKey: ['music-files', 'all', normalizedSearch],
+      queryFn: () => musicApi.listAllMusicFiles('title,asc', normalizedSearch || undefined),
+    });
+  }, [hasNextPage, tracks, queryClient, normalizedSearch]);
 
   useEffect(() => {
     const sentinel = loadMoreRef.current;
@@ -104,6 +116,7 @@ export function useInfiniteMusicFiles({
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
+    ensureAllTracks,
     loadMoreRef,
     scrollContainerRef,
   };

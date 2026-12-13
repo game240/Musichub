@@ -26,6 +26,7 @@ import {
 import {
   computeRemovedFromQueueState,
   computeReorderedQueueState,
+  computeReplacedQueueKeepingCurrent,
   computeToggledShuffleState,
   mapTrackAcrossQueues,
   resolveNextTrackCandidate,
@@ -615,6 +616,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isShuffle: false,
 
     playTrack: (track, playlistOrOptions) => executePlayTrack(track, playlistOrOptions, false),
+
+    unlockAudio: () => {
+      audioEngine.unlockStandbyAudio();
+    },
+
+    replaceQueueKeepingCurrent: (tracks: MusicFileDto[], expectedCurrentTrackId: number) => {
+      let didUpdate = false;
+      set((prev) => {
+        const update = computeReplacedQueueKeepingCurrent(prev, tracks, expectedCurrentTrackId);
+        if (!update) {
+          return prev;
+        }
+        didUpdate = true;
+        return update;
+      });
+      if (didUpdate) {
+        pendingNextShuffleCycle = null;
+        playbackSync.scheduleSync();
+        syncStandbyToNextTrack();
+      }
+    },
 
     togglePlay: () => {
       const { isPlaying, currentTrack } = get();
