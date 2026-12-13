@@ -240,6 +240,7 @@ class AudioEditorServiceTest {
         assertEquals(TagSyncStatus.SYNCED, musicFile.tagSyncStatus)
         assertEquals(3_000L, user.storageUsedBytes)
         assertNotEquals("users/1/audio/orig.mp3", musicFile.storageKey)
+        assertTrue(musicFile.storageKey.startsWith("users/user@test.com/audio/"))
         verify(storageService).delete("users/1/audio/orig.mp3")
     }
 

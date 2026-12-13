@@ -2,6 +2,7 @@ package com.musichub.backend.domain.music
 
 import com.musichub.backend.domain.metadata.MetadataReader
 import com.musichub.backend.domain.metadata.MetadataWriter
+import com.musichub.backend.domain.storage.StorageKeyBuilder
 import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.UserRepository
 import org.slf4j.LoggerFactory
@@ -66,6 +67,7 @@ class MusicFileService(
     private val metadataReader: MetadataReader,
     private val metadataWriter: MetadataWriter,
     private val batchDownloadTicketManager: BatchDownloadTicketManager = BatchDownloadTicketManager(),
+    private val storageKeyBuilder: StorageKeyBuilder = StorageKeyBuilder(),
     @Value("\${musichub.storage.quota.system-max-bytes}") private val systemMaxBytes: Long,
     @Value("\${musichub.storage.quota.per-user-max-bytes}") private val perUserMaxBytes: Long,
 ) {
@@ -78,9 +80,9 @@ class MusicFileService(
     fun initiateDirectUpload(userId: Long, fileName: String, mimeType: String, fileSize: Long): UploadInitResult {
         validateStorageQuotas(userId, fileSize)
 
-        val uniqueId = UUID.randomUUID().toString()
+        val user = userRepository.findById(userId).orElseThrow { IllegalArgumentException("사용자를 찾을 수 없습니다.") }
         val extension = fileName.substringAfterLast('.', "mp3")
-        val storageKey = "users/$userId/audio/$uniqueId.$extension"
+        val storageKey = storageKeyBuilder.audioKey(user, extension)
 
         val uploadUrl = storageService.generatePresignedPutUrl(storageKey, mimeType)
         return UploadInitResult(storageKey = storageKey, uploadUrl = uploadUrl)
@@ -92,6 +94,9 @@ class MusicFileService(
     @Transactional
     fun completeDirectUpload(userId: Long, storageKey: String, originalFileName: String): MusicFile {
         val user = userRepository.findById(userId).orElseThrow { IllegalArgumentException("사용자를 찾을 수 없습니다.") }
+        if (!storageKeyBuilder.isOwnedKey(user, storageKey)) {
+            throw IllegalArgumentException("유효하지 않은 스토리지 키입니다.")
+        }
 
         // R2에서 오브젝트 메타 확인 (실제 업로드 완료 여부 및 크기 확인)
         val s3Meta = storageService.getMetadata(storageKey)
@@ -108,9 +113,8 @@ class MusicFileService(
         var artworkKey: String? = null
         var artworkMime: String? = null
         if (metadata.artwork != null && metadata.artwork.isNotEmpty()) {
-            val artUniqueId = UUID.randomUUID().toString()
             val artExt = if (metadata.artworkMimeType?.contains("png") == true) "png" else "jpg"
-            artworkKey = "users/$userId/artwork/$artUniqueId.$artExt"
+            artworkKey = storageKeyBuilder.artworkKey(user, artExt)
             artworkMime = metadata.artworkMimeType ?: "image/jpeg"
 
             storageService.upload(
@@ -155,8 +159,7 @@ class MusicFileService(
         val user = userRepository.findById(userId).orElseThrow { IllegalArgumentException("사용자를 찾을 수 없습니다.") }
         val originalFileName = file.originalFilename ?: "unknown.mp3"
         val extension = originalFileName.substringAfterLast('.', "mp3")
-        val uniqueId = UUID.randomUUID().toString()
-        val storageKey = "users/$userId/audio/$uniqueId.$extension"
+        val storageKey = storageKeyBuilder.audioKey(user, extension)
 
         val tempFile = Files.createTempFile("musichub-proxy-", ".$extension").toFile()
         try {
@@ -175,9 +178,8 @@ class MusicFileService(
             var artworkKey: String? = null
             var artworkMime: String? = null
             if (metadata.artwork != null && metadata.artwork.isNotEmpty()) {
-                val artUniqueId = UUID.randomUUID().toString()
                 val artExt = if (metadata.artworkMimeType?.contains("png") == true) "png" else "jpg"
-                artworkKey = "users/$userId/artwork/$artUniqueId.$artExt"
+                artworkKey = storageKeyBuilder.artworkKey(user, artExt)
                 artworkMime = metadata.artworkMimeType ?: "image/jpeg"
 
                 storageService.upload(
