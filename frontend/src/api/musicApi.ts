@@ -83,6 +83,17 @@ export const musicApi = {
     return response.data;
   },
 
+  async listAllMusicFiles(sort: string = 'title,asc', search?: string): Promise<MusicFileDto[]> {
+    const trimmedSearch = search?.trim();
+    const response = await apiClient.get<MusicFileDto[]>('/music-files/all', {
+      params: {
+        sort,
+        ...(trimmedSearch ? { search: trimmedSearch } : {}),
+      },
+    });
+    return response.data;
+  },
+
   async getMusicFile(id: number): Promise<MusicFileDto> {
     const response = await apiClient.get<MusicFileDto>(`/music-files/${id}`);
     return response.data;

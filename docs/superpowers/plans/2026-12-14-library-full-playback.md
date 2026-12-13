@@ -1,0 +1,21 @@
+# Full-Library Playback with Infinite Scroll Implementation Plan
+
+- [x] Create feature branch `feat/library-full-playback` in worktree `/host-home/projects/Musichub-worktrees/feat-library-full-playback` from `dev`
+- [x] Write design specification (`docs/superpowers/specs/2026-12-14-library-full-playback-design.md`)
+- [x] Backend — `/api/music-files/all` Endpoint:
+  - [x] Add `findAllListByUserIdAndStatusOrderByKoreanPriority`, `searchAllListByUserIdAndStatusOrderByKoreanPriority`, and non-paged `findAllByUserIdAndStatus(..., sort: Sort)` to `MusicFileRepository.kt`
+  - [x] Add `listAllMusicFiles` to `MusicFileService.kt`
+  - [x] Add `GET /api/music-files/all` to `MusicFileController.kt`
+  - [x] Add unit tests for `listAllMusicFiles` in `MusicFileServiceUpdateTest.kt`
+- [x] Frontend — API & Infinite Hook:
+  - [x] Add `musicApi.listAllMusicFiles` in `frontend/src/api/musicApi.ts`
+  - [x] Add `ensureAllTracks` helper to `frontend/src/utils/useInfiniteMusicFiles.ts`
+- [x] Frontend — Player Store Queue Expansion:
+  - [x] Add `computeReplacedQueueKeepingCurrent` in `frontend/src/stores/player/queueDomain.ts`
+  - [x] Add `unlockAudio` and `replaceQueueKeepingCurrent` to `frontend/src/stores/player/types.ts` and `frontend/src/stores/playerStore.ts`
+- [x] Frontend — Library Page & Table Integration:
+  - [x] Update `TrackTable.tsx` to support `isShuffleLoading` feedback on the shuffle button
+  - [x] Update `LibraryPage.tsx` (`handlePlay`, `handlePlayAll`, `handleShufflePlay`) with `playbackRequestSeqRef` guards
+- [x] Verification:
+  - [x] Run backend tests (`./gradlew test`)
+  - [x] Run frontend Prettier check, `pnpm run lint`, and `pnpm run build`

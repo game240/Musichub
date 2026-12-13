@@ -419,11 +419,14 @@ class MusicFileService(
         )
     }
 
+    private fun isDefaultOrTitleSort(sort: Sort): Boolean {
+        val titleOrder = sort.getOrderFor("title")
+        return sort.isUnsorted || (titleOrder != null && titleOrder.direction == Sort.Direction.ASC)
+    }
+
     @Transactional(readOnly = true)
     fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFile> {
         val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
-        val titleOrder = pageable.sort.getOrderFor("title")
-        val isDefaultOrTitleSort = pageable.sort.isUnsorted || (titleOrder != null && titleOrder.direction == Sort.Direction.ASC)
 
         return if (normalizedSearch != null) {
             val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
@@ -432,11 +435,27 @@ class MusicFileService(
                 search = normalizedSearch,
                 pageable = unsortedPageable
             )
-        } else if (isDefaultOrTitleSort) {
+        } else if (isDefaultOrTitleSort(pageable.sort)) {
             val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
             musicFileRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, unsortedPageable)
         } else {
             musicFileRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, pageable)
+        }
+    }
+
+    @Transactional(readOnly = true)
+    fun listAllMusicFiles(userId: Long, sort: Sort, search: String? = null): List<MusicFile> {
+        val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
+
+        return if (normalizedSearch != null) {
+            musicFileRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(
+                userId = userId,
+                search = normalizedSearch
+            )
+        } else if (isDefaultOrTitleSort(sort)) {
+            musicFileRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(userId)
+        } else {
+            musicFileRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, sort)
         }
     }
 

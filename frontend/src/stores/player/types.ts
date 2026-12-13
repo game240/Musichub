@@ -61,6 +61,8 @@ export interface PlayerState {
     track: MusicFileDto,
     playlistOrOptions?: MusicFileDto[] | PlayTrackOptions,
   ) => Promise<void>;
+  unlockAudio: () => void;
+  replaceQueueKeepingCurrent: (tracks: MusicFileDto[], expectedCurrentTrackId: number) => void;
   togglePlay: () => void;
   pause: () => void;
   resume: () => void;

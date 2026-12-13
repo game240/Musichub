@@ -398,3 +398,52 @@ export function computeReorderedQueueState(
 export function mapTrackAcrossQueues(tracks: MusicFileDto[], track: MusicFileDto): MusicFileDto[] {
   return tracks.map((t) => (t.id === track.id ? { ...t, ...track } : t));
 }
+
+export function computeReplacedQueueKeepingCurrent(
+  state: Pick<PlayerState, 'currentTrack' | 'shuffledQueue' | 'queueIndex' | 'isShuffle'>,
+  fullTracks: MusicFileDto[],
+  expectedCurrentTrackId: number,
+): Partial<PlayerState> | null {
+  if (
+    !state.currentTrack ||
+    state.currentTrack.id !== expectedCurrentTrackId ||
+    fullTracks.length === 0
+  ) {
+    return null;
+  }
+
+  const fullIndex = fullTracks.findIndex((t) => t.id === expectedCurrentTrackId);
+  if (fullIndex === -1) {
+    return null;
+  }
+
+  const updatedQueue = [...fullTracks];
+  const updatedQueueSlotIds = fullTracks.map(() => null);
+
+  if (!state.isShuffle) {
+    return {
+      queue: updatedQueue,
+      queueSlotIds: updatedQueueSlotIds,
+      shuffledQueue: [],
+      shuffledSlotIds: [],
+      queueIndex: fullIndex,
+    };
+  }
+
+  const safeCurrentIdx = Math.max(0, state.queueIndex);
+  const existingPrefix =
+    state.shuffledQueue.length > 0
+      ? state.shuffledQueue.slice(0, safeCurrentIdx + 1)
+      : [state.currentTrack];
+  const prefixIds = new Set(existingPrefix.map((t) => t.id));
+  const remainingTracks = fullTracks.filter((t) => !prefixIds.has(t.id));
+  const updatedShuffledQueue = [...existingPrefix, ...fisherYatesShuffle(remainingTracks)];
+
+  return {
+    queue: updatedQueue,
+    queueSlotIds: updatedQueueSlotIds,
+    shuffledQueue: updatedShuffledQueue,
+    shuffledSlotIds: updatedShuffledQueue.map(() => null),
+    queueIndex: existingPrefix.length - 1,
+  };
+}
