@@ -47,8 +47,19 @@ export const LandingAudioEditor: React.FC = () => {
             <br className="hidden sm:inline" /> 브라우저에서 바로 다듬으세요.
           </h2>
           <p className="mt-2.5 md:mt-3 text-xs sm:text-sm md:text-base text-neutral-400 leading-relaxed break-keep">
-            별도의 편집 프로그램을 켜고 다시 업로드할 필요가 없습니다. 보관함 속 음원을 파형으로
-            보며 자르기, 볼륨 조절, 페이드 효과까지 한 번에 처리할 수 있습니다.
+            별도의 편집 프로그램을 켜고 다시 업로드할 필요가 없습니다. 보관함 속 음원을{' '}
+            <span className="text-[#8590ed] font-medium md:text-neutral-400 md:font-normal">
+              파형으로 보며 자르기
+            </span>
+            ,{' '}
+            <span className="text-[#8590ed] font-medium md:text-neutral-400 md:font-normal">
+              볼륨 조절
+            </span>
+            ,{' '}
+            <span className="text-[#8590ed] font-medium md:text-neutral-400 md:font-normal">
+              페이드 효과
+            </span>
+            까지 한 번에 처리할 수 있습니다.
           </p>
         </div>
 
@@ -59,29 +70,29 @@ export const LandingAudioEditor: React.FC = () => {
             <AudioEditorMockup />
           </div>
 
-          {/* Right: 3 Core Capabilities (compact rows on mobile) */}
-          <div className="lg:col-span-5 flex flex-col gap-2.5 sm:gap-3.5">
+          {/* Right: 3 Core Capabilities (hidden on mobile; highlighted in header copy) */}
+          <div className="hidden md:flex lg:col-span-5 flex-col gap-3.5">
             {highlights.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <div
                   key={idx}
-                  className="group rounded-xl sm:rounded-2xl border border-white/[0.08] hover:border-white/[0.16] bg-[#0e0f11] hover:bg-[#121316] p-3.5 sm:p-5 transition-all duration-300"
+                  className="group rounded-2xl border border-white/[0.08] hover:border-white/[0.16] bg-[#0e0f11] hover:bg-[#121316] p-5 transition-all duration-300"
                 >
-                  <div className="flex items-center sm:items-start gap-3 sm:gap-3.5">
-                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#5e6ad2]/10 border border-[#5e6ad2]/20 flex items-center justify-center text-[#8590ed] shrink-0 sm:mt-0.5">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#5e6ad2]/10 border border-[#5e6ad2]/20 flex items-center justify-center text-[#8590ed] shrink-0 mt-0.5">
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2 sm:mb-1">
-                        <h3 className="text-sm sm:text-base font-semibold text-white tracking-tight break-keep">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <h3 className="text-base font-semibold text-white tracking-tight break-keep">
                           {item.title}
                         </h3>
                         <span className="text-[10px] font-mono text-[#9aa5f8] bg-[#5e6ad2]/10 border border-[#5e6ad2]/20 px-2 py-0.5 rounded-full shrink-0">
                           {item.badge}
                         </span>
                       </div>
-                      <p className="hidden sm:block text-xs sm:text-sm text-neutral-400 leading-relaxed break-keep">
+                      <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed break-keep">
                         {item.desc}
                       </p>
                     </div>
