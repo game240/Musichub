@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { UploadCloud, RefreshCw } from 'lucide-react';
-import { YoutubeIcon } from '../../atoms/YoutubeIcon';
 import { musicApi } from '../../../api/musicApi';
 import type { MusicFileDto } from '../../../types/music';
 import { usePlayerStore } from '../../../stores/playerStore';
@@ -24,11 +23,7 @@ import { triggerBrowserDownload } from '../../../utils/downloadFile';
 import { downloadTracksBatch } from '../../../utils/downloadBatch';
 import { toast } from '../../../stores/toastStore';
 
-export interface LibraryPageProps {
-  onNavigateExtraction?: () => void;
-}
-
-export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }) => {
+export const LibraryPage: React.FC = () => {
   const queryClient = useQueryClient();
   const {
     currentTrack,
@@ -39,7 +34,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
     addTracksToQueue,
     updateTrackInfo,
   } = usePlayerStore();
-  const { user, updateStorageUsage } = useAuthStore();
+  const { updateStorageUsage } = useAuthStore();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -323,18 +318,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ onNavigateExtraction }
         </div>
 
         <div className="flex items-center gap-2 justify-end shrink-0 flex-wrap">
-          {/* YouTube Extraction Button for ADMIN / DOWNLOADER */}
-          {(user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') && onNavigateExtraction ? (
-            <Button
-              variant="secondary"
-              onClick={onNavigateExtraction}
-              className="flex items-center gap-1.5 border-white/[0.1] hover:border-red-500/30 hover:bg-red-500/10 text-neutral-200 hover:text-white"
-            >
-              <YoutubeIcon className="w-4 h-4 text-red-500" />
-              <span>YouTube 추출</span>
-            </Button>
-          ) : null}
-
           {/* Action Button: Upload */}
           <Button
             variant="primary"

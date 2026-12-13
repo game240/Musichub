@@ -1,14 +1,12 @@
 import React from 'react';
 import { Home, Music, Disc3, X, Users, Sparkles } from 'lucide-react';
-import { YoutubeIcon } from '../atoms/YoutubeIcon';
 import { cn } from '../../utils/cn';
 import type { UserRole } from '../../types/auth';
 
 export interface AppSidebarProps {
-  currentRoute: 'home' | 'library' | 'extractions' | 'admin-users' | string | null;
+  currentRoute: 'home' | 'library' | 'admin-users' | string | null;
   onNavigateHome: () => void;
   onNavigateLibrary: () => void;
-  onNavigateExtraction?: () => void;
   onNavigateAdmin?: () => void;
   onNavigateAbout?: () => void;
   user?: {
@@ -21,7 +19,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   currentRoute,
   onNavigateHome,
   onNavigateLibrary,
-  onNavigateExtraction,
   onNavigateAdmin,
   onNavigateAbout,
   user,
@@ -29,7 +26,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 }) => {
   const isHomeActive = currentRoute === 'home' || currentRoute === null;
   const isLibraryActive = currentRoute === 'library';
-  const isExtractionActive = currentRoute === 'extractions';
   const isAdminActive = currentRoute === 'admin-users';
 
   const handleLinkClick = (action: () => void) => {
@@ -120,55 +116,32 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         </div>
 
         {/* Tools & Utilities */}
-        {(user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') && (
+        {user?.role === 'ADMIN' && onNavigateAdmin && (
           <div className="space-y-1">
             <div className="px-3 pb-1.5 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
               도구
             </div>
 
-            {onNavigateExtraction && (
-              <button
-                type="button"
-                onClick={() => handleLinkClick(onNavigateExtraction)}
+            <button
+              type="button"
+              onClick={() => handleLinkClick(onNavigateAdmin)}
+              className={cn(
+                'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer group',
+                isAdminActive
+                  ? 'bg-amber-500/20 text-white border border-amber-500/30 font-semibold'
+                  : 'text-neutral-400 hover:text-neutral-200 hover:bg-white/[0.05]',
+              )}
+            >
+              <Users
                 className={cn(
-                  'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer group',
-                  isExtractionActive
-                    ? 'bg-red-500/20 text-white border border-red-500/30 font-semibold'
-                    : 'text-neutral-400 hover:text-neutral-200 hover:bg-white/[0.05]',
-                )}
-              >
-                <YoutubeIcon
-                  className={cn(
-                    'w-4 h-4 transition-transform group-hover:scale-110',
-                    isExtractionActive ? 'text-red-400' : 'text-red-500',
-                  )}
-                />
-                <span className="flex-1 text-left">YouTube 추출</span>
-              </button>
-            )}
-
-            {user?.role === 'ADMIN' && onNavigateAdmin && (
-              <button
-                type="button"
-                onClick={() => handleLinkClick(onNavigateAdmin)}
-                className={cn(
-                  'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer group',
+                  'w-4 h-4 transition-transform group-hover:scale-110',
                   isAdminActive
-                    ? 'bg-amber-500/20 text-white border border-amber-500/30 font-semibold'
-                    : 'text-neutral-400 hover:text-neutral-200 hover:bg-white/[0.05]',
+                    ? 'text-amber-400'
+                    : 'text-neutral-400 group-hover:text-neutral-200',
                 )}
-              >
-                <Users
-                  className={cn(
-                    'w-4 h-4 transition-transform group-hover:scale-110',
-                    isAdminActive
-                      ? 'text-amber-400'
-                      : 'text-neutral-400 group-hover:text-neutral-200',
-                  )}
-                />
-                <span className="flex-1 text-left">사용자 관리</span>
-              </button>
-            )}
+              />
+              <span className="flex-1 text-left">사용자 관리</span>
+            </button>
           </div>
         )}
 

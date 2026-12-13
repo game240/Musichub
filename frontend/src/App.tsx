@@ -45,11 +45,6 @@ const AdminUsersPage = lazy(() =>
     default: m.AdminUsersPage,
   })),
 );
-const ExtractionPage = lazy(() =>
-  import('./components/pages/extraction/ExtractionPage').then((m) => ({
-    default: m.ExtractionPage,
-  })),
-);
 const LandingPage = lazy(() =>
   import('./components/pages/landing/LandingPage').then((m) => ({ default: m.LandingPage })),
 );
@@ -66,7 +61,6 @@ type AppRoute =
   | 'privacy'
   | 'terms'
   | 'admin-users'
-  | 'extractions'
   | 'about'
   | 'login'
   | null;
@@ -83,7 +77,6 @@ const getRouteFromPath = (): AppRoute => {
   if (path === '/privacy' || path === '/privacy-policy') return 'privacy';
   if (path === '/terms' || path === '/terms-of-service') return 'terms';
   if (path === '/admin' || path === '/admin/users') return 'admin-users';
-  if (path === '/extractions' || path === '/extraction') return 'extractions';
   if (path === '/about') return 'about';
   if (path === '/login') return 'login';
   if (path === '/library' || path === '/tracks') return 'library';
@@ -138,8 +131,7 @@ const AppContent: React.FC = () => {
     return (
       initialRoute === 'library' ||
       initialRoute === 'playlist-detail' ||
-      initialRoute === 'admin-users' ||
-      initialRoute === 'extractions'
+      initialRoute === 'admin-users'
     );
   });
 
@@ -148,8 +140,7 @@ const AppContent: React.FC = () => {
     const isAuthenticatedRoute =
       initialRoute === 'library' ||
       initialRoute === 'playlist-detail' ||
-      initialRoute === 'admin-users' ||
-      initialRoute === 'extractions';
+      initialRoute === 'admin-users';
     checkAuthSession({ forceRefresh: isAuthenticatedRoute }).finally(() => {
       setIsInitializingAuth(false);
     });
@@ -258,13 +249,6 @@ const AppContent: React.FC = () => {
     setCurrentRoute('admin-users');
   };
 
-  const navigateToExtraction = () => {
-    if (window.location.pathname !== '/extractions') {
-      window.history.pushState({}, '', '/extractions');
-    }
-    setCurrentRoute('extractions');
-  };
-
   const navigateToLogin = () => {
     if (window.location.pathname !== '/login') {
       window.history.pushState({}, '', '/login');
@@ -345,8 +329,7 @@ const AppContent: React.FC = () => {
     const isAuthenticatedRoute =
       currentRoute === 'library' ||
       currentRoute === 'playlist-detail' ||
-      currentRoute === 'admin-users' ||
-      currentRoute === 'extractions';
+      currentRoute === 'admin-users';
 
     if (hasSessionHint || isAuthenticatedRoute) {
       const loadingSidebar = (
@@ -409,21 +392,6 @@ const AppContent: React.FC = () => {
     setCurrentRoute(null);
   }
 
-  if (currentRoute === 'extractions') {
-    if (user?.role === 'ADMIN' || user?.role === 'DOWNLOADER') {
-      return (
-        <Suspense fallback={<FullScreenFallback />}>
-          <ExtractionPage onBack={navigateBack} />
-        </Suspense>
-      );
-    }
-    // Stealth 404 behavior: unauthorized users are redirected to /
-    if (window.location.pathname !== '/') {
-      window.history.replaceState({}, '', '/');
-    }
-    setCurrentRoute(null);
-  }
-
   const headerRight = (
     <>
       {user ? (
@@ -451,7 +419,6 @@ const AppContent: React.FC = () => {
       currentRoute={currentRoute}
       onNavigateHome={navigateToHome}
       onNavigateLibrary={navigateToLibrary}
-      onNavigateExtraction={navigateToExtraction}
       onNavigateAdmin={navigateToAdmin}
       onNavigateAbout={navigateToAbout}
       user={user}
@@ -471,14 +438,13 @@ const AppContent: React.FC = () => {
       >
         <Suspense fallback={activeRouteSkeleton}>
           {currentRoute === 'library' ? (
-            <LibraryPage onNavigateExtraction={navigateToExtraction} />
+            <LibraryPage />
           ) : currentRoute === 'playlist-detail' && selectedPlaylistId !== null ? (
             <PlaylistDetailPage playlistId={selectedPlaylistId} onBack={navigateToHome} />
           ) : (
             <HomePage
               onNavigateLibrary={navigateToLibrary}
               onNavigatePlaylist={navigateToPlaylist}
-              onNavigateExtraction={navigateToExtraction}
             />
           )}
         </Suspense>

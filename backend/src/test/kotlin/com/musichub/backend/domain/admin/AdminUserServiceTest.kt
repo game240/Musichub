@@ -61,10 +61,10 @@ class AdminUserServiceTest {
         given(userRepository.findById(2L)).willReturn(Optional.of(user))
         given(musicFileRepository.countByUserIdAndStatus(2L, MusicFileStatus.ACTIVE)).willReturn(3L)
 
-        val result = adminUserService.updateRole(adminUserId = 1L, targetUserId = 2L, newRole = UserRole.DOWNLOADER)
+        val result = adminUserService.updateRole(adminUserId = 1L, targetUserId = 2L, newRole = UserRole.ADMIN)
 
-        assertEquals("DOWNLOADER", result.role)
-        assertEquals(UserRole.DOWNLOADER, user.role)
+        assertEquals("ADMIN", result.role)
+        assertEquals(UserRole.ADMIN, user.role)
         assertEquals(3L, result.trackCount)
     }
 
@@ -92,7 +92,7 @@ class AdminUserServiceTest {
         given(userRepository.findById(999L)).willReturn(Optional.empty())
 
         val ex = assertThrows<NoSuchElementException> {
-            adminUserService.updateRole(adminUserId = 1L, targetUserId = 999L, newRole = UserRole.DOWNLOADER)
+            adminUserService.updateRole(adminUserId = 1L, targetUserId = 999L, newRole = UserRole.ADMIN)
         }
         assertEquals("User not found with id: 999", ex.message)
     }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Download, User as UserIcon } from 'lucide-react';
+import { Shield, User as UserIcon } from 'lucide-react';
 import type { UserRole } from '../../../../types/auth';
 
 export interface UserRoleBadgeProps {
@@ -15,17 +15,6 @@ export const UserRoleBadge: React.FC<UserRoleBadgeProps> = ({ role, className = 
       >
         <Shield className="w-3 h-3 text-[#8590ea] shrink-0" />
         <span>관리자</span>
-      </span>
-    );
-  }
-
-  if (role === 'DOWNLOADER') {
-    return (
-      <span
-        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 text-sky-400 border border-sky-500/30 shadow-sm whitespace-nowrap shrink-0 ${className}`}
-      >
-        <Download className="w-3 h-3 text-sky-400 shrink-0" />
-        <span>다운로더</span>
       </span>
     );
   }

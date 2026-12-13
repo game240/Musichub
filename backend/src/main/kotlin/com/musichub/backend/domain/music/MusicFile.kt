@@ -86,9 +86,6 @@ class MusicFile(
     @Column(name = "tag_sync_status", nullable = false, length = 32)
     var tagSyncStatus: TagSyncStatus = TagSyncStatus.SYNCED,
 
-    @Column(name = "extracted_by_platform", nullable = false)
-    var extractedByPlatform: Boolean = false,
-
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

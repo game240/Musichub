@@ -12,10 +12,8 @@ data class UserPrincipal(
 ) : UserDetails {
     override fun getAuthorities(): Collection<GrantedAuthority> {
         val authorities = mutableListOf<GrantedAuthority>(SimpleGrantedAuthority("ROLE_USER"))
-        when (role) {
-            UserRole.ADMIN -> authorities.add(SimpleGrantedAuthority("ROLE_ADMIN"))
-            UserRole.DOWNLOADER -> authorities.add(SimpleGrantedAuthority("ROLE_DOWNLOADER"))
-            null -> {}
+        if (role == UserRole.ADMIN) {
+            authorities.add(SimpleGrantedAuthority("ROLE_ADMIN"))
         }
         return authorities
     }

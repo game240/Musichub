@@ -10,8 +10,7 @@ enum class AuthProvider {
 }
 
 enum class UserRole {
-    ADMIN,
-    DOWNLOADER
+    ADMIN
 }
 
 @Entity
