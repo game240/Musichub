@@ -80,6 +80,7 @@ const EditMetadataForm: React.FC<EditMetadataFormProps> = ({ track, onClose, onS
       };
 
       const updated = await musicApi.updateMetadata(track.id, payload);
+      queryClient.setQueryData(['music-file', updated.id], updated);
       queryClient.invalidateQueries({ queryKey: ['metadata-suggestions'] });
       // 우측 하단 백그라운드 R2 태그 동기화 위젯에 태스크 등록
       useTagSyncStore.getState().startSync(track.id, payload.title || track.fileName);

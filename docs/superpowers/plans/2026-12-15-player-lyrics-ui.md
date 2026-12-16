@@ -1,0 +1,22 @@
+# Player Lyrics & Now Playing Overlay Implementation Plan
+
+- [x] Cut feature branch `feat/player-lyrics-ui` from `dev`
+- [x] Write design specification (`docs/superpowers/specs/2026-12-15-player-lyrics-ui-design.md`)
+- [x] Update shared UI helpers for safe overrides and cache sync:
+  - [x] Use `cn()` in `frontend/src/components/molecules/TrackArtwork.tsx` so custom artwork sizes override cleanly
+  - [x] Update `queryClient.setQueryData(['music-file', updated.id], updated)` in `frontend/src/components/organisms/EditMetadataModal.tsx`
+- [x] Implement player lyrics module (`frontend/src/components/pages/player/lyrics/`):
+  - [x] Create `lrcParser.ts` (`parseLyrics`, `findActiveLineIndex`) supporting plain text, `[mm:ss.xx]`/`[mm:ss.xxx]` timestamps, multi-timestamps, and `[offset:]`
+  - [x] Create `LyricsViewer.tsx` with loading skeleton, error retry, empty CTA (`가사 입력하기`), plain text view, and synced LRC view (active highlight, smart auto-scroll pause/resume, click-to-seek)
+  - [x] Create `PlayerLyricsOverlay.tsx` with responsive Now Playing metadata panel, lazy `musicApi.getMusicFile` fetch, and inline `EditMetadataModal` integration
+- [x] Integrate with `frontend/src/components/pages/player/GlobalPlayer.tsx`:
+  - [x] Unify drawer state (`'none' | 'queue' | 'lyrics'`) with browser history (`musichubDrawer`) and `Escape` handling
+  - [x] Make desktop and mobile left track-info section toggle the lyrics overlay with hover/active feedback and tooltip
+  - [x] Mount `PlayerLyricsOverlay` and connect queue switch / seek / metadata edit sync
+- [x] Verification:
+  - [x] Run `pnpm --dir frontend exec tsc --noEmit`
+  - [x] Run `pnpm --dir frontend run lint`
+  - [x] Run `pnpm --dir frontend exec prettier --check` on modified/added files
+  - [x] Run `pnpm --dir frontend run build`
+  - [x] Run `lrcParser.ts` runtime assertions (empty, plain, synced multi-timestamp, `[offset:]`, instrumental break, binary search)
+- [ ] Propose commit message and merge into `dev` with `--no-ff` only after user approval
