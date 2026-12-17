@@ -1,0 +1,283 @@
+package com.musichub.backend.domain.lyrics
+
+import com.musichub.backend.domain.music.MusicFile
+import com.musichub.backend.domain.music.MusicFileDto
+import com.musichub.backend.domain.music.MusicFileRepository
+import com.musichub.backend.domain.music.MusicFileService
+import com.musichub.backend.domain.music.UpdateMusicMetadataRequest
+import com.musichub.backend.domain.storage.StorageService
+import com.musichub.backend.domain.user.User
+import com.musichub.backend.global.exception.RateLimitExceededException
+import com.musichub.backend.global.ratelimit.RateLimiterService
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito
+import org.mockito.Mockito.mock
+import org.springframework.transaction.support.TransactionOperations
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.Optional
+
+class LyricsAutoFetchServiceTest {
+
+    private lateinit var musicFileRepository: MusicFileRepository
+    private lateinit var musicFileService: MusicFileService
+    private lateinit var storageService: StorageService
+    private lateinit var lyricsQueryCleaner: LyricsQueryCleaner
+    private lateinit var lrclibClient: LrclibClient
+    private lateinit var geminiLyricsClient: GeminiLyricsClient
+    private lateinit var audioChunker: AudioChunker
+    private lateinit var lrcPostProcessor: LrcPostProcessor
+    private lateinit var rateLimiterService: RateLimiterService
+    private lateinit var service: LyricsAutoFetchService
+
+    private val dummyUser = User(id = 1L, providerId = "u1", email = "u1@test.com")
+
+    private fun <T> anyNonNull(fallback: T): T {
+        Mockito.any<T>()
+        return fallback
+    }
+
+    @BeforeEach
+    fun setUp() {
+        musicFileRepository = mock(MusicFileRepository::class.java)
+        musicFileService = mock(MusicFileService::class.java)
+        storageService = mock(StorageService::class.java)
+        lyricsQueryCleaner = LyricsQueryCleaner()
+        lrclibClient = mock(LrclibClient::class.java)
+        geminiLyricsClient = mock(GeminiLyricsClient::class.java)
+        audioChunker = mock(AudioChunker::class.java)
+        lrcPostProcessor = LrcPostProcessor()
+        rateLimiterService = RateLimiterService()
+
+        service = LyricsAutoFetchService(
+            musicFileRepository = musicFileRepository,
+            musicFileService = musicFileService,
+            storageService = storageService,
+            lyricsQueryCleaner = lyricsQueryCleaner,
+            lrclibClient = lrclibClient,
+            geminiLyricsClient = geminiLyricsClient,
+            audioChunker = audioChunker,
+            lrcPostProcessor = lrcPostProcessor,
+            rateLimiterService = rateLimiterService,
+            transactionOperations = TransactionOperations.withoutTransaction(),
+            rateLimitMaxRequests = 2L,
+            rateLimitWindowMinutes = 10L,
+            maxValidationRetries = 1
+        )
+    }
+
+    private fun sampleTrack(id: Long = 10L, lyrics: String? = null): MusicFile = MusicFile(
+        id = id,
+        user = dummyUser,
+        storageKey = "users/1/audio/song.mp3",
+        fileName = "song.mp3",
+        fileSize = 1024L,
+        title = "Seigi",
+        artist = "ZUTOMAYO",
+        durationMs = 200_000L,
+        lyrics = lyrics
+    )
+
+    @Test
+    fun `Pass 1 LRCLIB hit auto-applies when track has empty lyrics`() {
+        val track = sampleTrack(lyrics = null)
+        val lrc = "[00:10.00]Hello"
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L)))
+            .willReturn(
+                LrclibLookupResult(
+                    record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                    syncedLyrics = lrc,
+                    plainLyrics = "Hello",
+                    durationMismatched = false
+                )
+            )
+        given(musicFileService.getMusicFile(1L, 10L)).willReturn(track)
+        val updatedTrack = sampleTrack(lyrics = lrc)
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(10L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        val record = LyricsJobRecord(
+            jobId = "job-1",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertEquals(LyricsFetchSource.LRCLIB, res.source)
+        assertTrue(res.autoApplied)
+        assertEquals(lrc, res.previewLyrics)
+        assertNotNull(res.musicFile)
+    }
+
+    @Test
+    fun `Pass 1 hit returns preview without overwriting when track already has lyrics`() {
+        val track = sampleTrack(lyrics = "Existing old lyrics")
+        val lrc = "[00:10.00]New synced"
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L)))
+            .willReturn(
+                LrclibLookupResult(
+                    record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                    syncedLyrics = lrc,
+                    plainLyrics = "New synced",
+                    durationMismatched = false
+                )
+            )
+
+        val record = LyricsJobRecord(
+            jobId = "job-2",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = true,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertFalse(res.autoApplied)
+        assertEquals(lrc, res.previewLyrics)
+    }
+
+    @Test
+    fun `Pass 3 retries once with same model on validation failure and succeeds on retry`() {
+        val track = sampleTrack(lyrics = null)
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L)))
+            .willReturn(
+                LrclibLookupResult(
+                    record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                    syncedLyrics = null,
+                    plainLyrics = "Line A\nLine B\nLine C",
+                    durationMismatched = false
+                )
+            )
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("chunk-test-", ".mp3").apply { deleteOnExit() }
+        val chunk50 = ChunkedAudioResult(
+            totalDurationSec = 60.0,
+            chunks = listOf(AudioChunk(0, dummyChunkFile, 0.0, 60.0))
+        )
+        val chunk30 = ChunkedAudioResult(
+            totalDurationSec = 60.0,
+            chunks = listOf(
+                AudioChunk(0, dummyChunkFile, 0.0, 30.0),
+                AudioChunk(1, dummyChunkFile, 27.0, 33.0)
+            )
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(chunk50)
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(30.0), Mockito.eq(3.0)))
+            .willReturn(chunk30)
+
+        // First call returns inverted timestamps -> triggers LrcValidationException -> single retry succeeds
+        given(
+            geminiLyricsClient.alignChunkWithLyrics(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                chunkStartSec = Mockito.anyDouble(),
+                totalDurationSec = Mockito.anyDouble(),
+                numberedLines = anyNonNull(emptyList())
+            )
+        ).willReturn(
+            GeminiChunkAlignmentResponse(
+                lines = listOf(
+                    GeminiAlignedLine(0, 30.0),
+                    GeminiAlignedLine(1, 10.0), // inverted!
+                    GeminiAlignedLine(2, 40.0)
+                )
+            )
+        ).willReturn(
+            GeminiChunkAlignmentResponse(
+                lines = listOf(
+                    GeminiAlignedLine(0, 5.0),
+                    GeminiAlignedLine(1, 15.0)
+                )
+            )
+        ).willReturn(
+            GeminiChunkAlignmentResponse(
+                lines = listOf(
+                    GeminiAlignedLine(2, 8.0) // 27 + 8 = 35s
+                )
+            )
+        )
+
+        given(musicFileService.getMusicFile(1L, 10L)).willReturn(track)
+        val updatedTrack = sampleTrack(lyrics = "[by:Musichub AI]\n[00:05.00]Line A\n[00:15.00]Line B\n[00:35.00]Line C")
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(10L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        val record = LyricsJobRecord(
+            jobId = "job-3",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertTrue(res.previewLyrics!!.contains("[00:35.00]Line C"))
+    }
+
+    @Test
+    fun `startAutoFetch blocks all lookups once unified rate limit is exhausted`() {
+        val track1 = sampleTrack(id = 10L)
+        val track2 = sampleTrack(id = 11L)
+        val track3 = sampleTrack(id = 12L)
+
+        given(musicFileRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(track1))
+        given(musicFileRepository.findByIdAndUserId(11L, 1L)).willReturn(Optional.of(track2))
+        given(musicFileRepository.findByIdAndUserId(12L, 1L)).willReturn(Optional.of(track3))
+
+        // Prevent async threads from failing unexpectedly
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L))).willReturn(null)
+
+        service.startAutoFetch(1L, 10L, LyricsAutoFetchRequest())
+        service.startAutoFetch(1L, 11L, LyricsAutoFetchRequest())
+
+        val quota = service.getQuota(1L)
+        assertEquals(0L, quota.remaining)
+        assertEquals(2L, quota.limit)
+        assertTrue(quota.resetAfterSeconds >= 1L)
+
+        assertThrows(RateLimitExceededException::class.java) {
+            service.startAutoFetch(1L, 12L, LyricsAutoFetchRequest())
+        }
+    }
+}
