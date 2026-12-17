@@ -13,6 +13,7 @@ export interface LyricsViewerProps {
   currentTime: number;
   isVisible?: boolean;
   mobileTopInsetPx?: number;
+  shiftReturnUp?: boolean;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -30,6 +31,7 @@ export const LyricsViewer: React.FC<LyricsViewerProps> = ({
   currentTime,
   isVisible = true,
   mobileTopInsetPx = 0,
+  shiftReturnUp = false,
   isLoading,
   isError,
   onRetry,
@@ -165,7 +167,7 @@ export const LyricsViewer: React.FC<LyricsViewerProps> = ({
     return (
       <div
         ref={containerRef}
-        className="flex-1 overflow-y-auto pr-2 sm:pr-4 py-4 sm:py-6 space-y-2.5 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.12)_transparent]"
+        className="flex-1 overflow-y-auto pr-2 sm:pr-4 pt-10 pb-16 md:py-6 space-y-2.5 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.12)_transparent]"
       >
         {parsedLyrics.lines.map((line, index) => {
           const isBlank = line.trim().length === 0;
@@ -197,7 +199,7 @@ export const LyricsViewer: React.FC<LyricsViewerProps> = ({
             : undefined
         }
         className={cn(
-          'flex-1 overflow-y-auto pr-2 sm:pr-4 py-4 sm:py-6 space-y-1.5 transition-[padding] duration-200 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.12)_transparent]',
+          'flex-1 overflow-y-auto pr-2 sm:pr-4 pt-10 pb-16 md:py-6 space-y-1.5 transition-[padding] duration-200 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.12)_transparent]',
           mobileTopInsetPx > 0 && 'pt-[var(--lyrics-mobile-inset)] md:pt-6',
         )}
       >
@@ -272,16 +274,21 @@ export const LyricsViewer: React.FC<LyricsViewerProps> = ({
       </div>
 
       {isUserScrolling && (
-        <div className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center">
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 z-20 flex justify-start md:justify-center transition-all duration-200',
+            shiftReturnUp ? 'bottom-15 md:bottom-3.5' : 'bottom-3.5',
+          )}
+        >
           <Button
             type="button"
             variant="secondary"
             size="sm"
             onClick={handleReturnToCurrent}
-            className="pointer-events-auto bg-[#14161a]/95 border-[#5e6ad2]/40 text-neutral-100 shadow-xl backdrop-blur-md hover:bg-[#1b1e24]"
+            className="pointer-events-auto h-9 px-2.5 sm:px-3 rounded-full bg-[#14161a]/95 border-[#5e6ad2]/40 text-neutral-100 shadow-xl backdrop-blur-md hover:bg-[#1b1e24]"
           >
-            <LocateFixed className="w-3.5 h-3.5 text-[#8590ea]" />
-            현재 위치로
+            <LocateFixed className="w-3.5 h-3.5 text-[#8590ea] shrink-0" />
+            <span>현재 위치로</span>
           </Button>
         </div>
       )}

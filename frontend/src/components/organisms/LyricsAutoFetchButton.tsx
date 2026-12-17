@@ -29,13 +29,30 @@ export const LyricsAutoFetchButton: React.FC<LyricsAutoFetchButtonProps> = ({
     state.tasks.find((t) => t.kind === 'lyrics-ai' && t.trackId === trackId),
   );
 
-  if (lyricsTask && lyricsTask.status === 'syncing' && lyricsTask.jobId) {
+  const isSyncing = Boolean(lyricsTask && lyricsTask.status === 'syncing' && lyricsTask.jobId);
+  const isReadyToApply = Boolean(
+    lyricsTask && lyricsTask.status === 'completed' && !lyricsTask.autoApplied && lyricsTask.jobId,
+  );
+  const isBlocked = Boolean(!isSyncing && !isReadyToApply && isExhausted && quota);
+
+  const handleClick = () => {
+    if ((isSyncing || isReadyToApply) && lyricsTask?.jobId) {
+      openLyricsProgressModal(lyricsTask.jobId);
+      return;
+    }
+    if (isBlocked) {
+      return;
+    }
+    onOpenFetchModal();
+  };
+
+  if (isSyncing && lyricsTask?.jobId) {
     return (
       <Button
         type="button"
         variant="secondary"
         size={size}
-        onClick={() => openLyricsProgressModal(lyricsTask.jobId!)}
+        onClick={handleClick}
         className={cn('border-[#5e6ad2]/40 bg-[#5e6ad2]/15 text-[#b5bdf6]', className)}
       >
         <Spinner size="sm" />
@@ -51,18 +68,13 @@ export const LyricsAutoFetchButton: React.FC<LyricsAutoFetchButtonProps> = ({
     );
   }
 
-  if (
-    lyricsTask &&
-    lyricsTask.status === 'completed' &&
-    !lyricsTask.autoApplied &&
-    lyricsTask.jobId
-  ) {
+  if (isReadyToApply && lyricsTask?.jobId) {
     return (
       <Button
         type="button"
         variant="secondary"
         size={size}
-        onClick={() => openLyricsProgressModal(lyricsTask.jobId!)}
+        onClick={handleClick}
         className={cn('border-emerald-500/40 bg-emerald-500/15 text-emerald-300', className)}
       >
         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -78,7 +90,7 @@ export const LyricsAutoFetchButton: React.FC<LyricsAutoFetchButtonProps> = ({
     );
   }
 
-  if (isExhausted && quota) {
+  if (isBlocked && quota) {
     return (
       <Button
         type="button"
@@ -108,13 +120,7 @@ export const LyricsAutoFetchButton: React.FC<LyricsAutoFetchButtonProps> = ({
   }
 
   return (
-    <Button
-      type="button"
-      variant={variant}
-      size={size}
-      onClick={onOpenFetchModal}
-      className={className}
-    >
+    <Button type="button" variant={variant} size={size} onClick={handleClick} className={className}>
       <Sparkles className="w-3.5 h-3.5 text-[#8590ea] shrink-0" />
       <span>가사 찾기</span>
       {quota && (
