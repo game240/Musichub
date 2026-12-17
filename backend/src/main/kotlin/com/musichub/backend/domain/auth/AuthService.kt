@@ -1,26 +1,24 @@
 package com.musichub.backend.domain.auth
 
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
 import com.musichub.backend.domain.user.AuthProvider
 import com.musichub.backend.domain.user.User
 import com.musichub.backend.domain.user.UserIdentity
 import com.musichub.backend.domain.user.UserIdentityRepository
 import com.musichub.backend.domain.user.UserRepository
 import com.musichub.backend.global.mail.EmailService
+import com.musichub.backend.global.security.GoogleTokenVerifierService
 import com.musichub.backend.global.security.JwtProvider
 import com.musichub.backend.global.security.TokenBlacklistService
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.boot.context.event.ApplicationReadyEvent
-import org.springframework.context.event.EventListener
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionOperations
 import java.time.Duration
 import java.time.Instant
-import java.util.*
+import java.time.temporal.ChronoUnit
 
 data class TokenResult(
     val accessToken: String,
@@ -47,36 +45,14 @@ class AuthService(
     private val signupVerificationManager: SignupVerificationManager,
     private val emailService: EmailService,
     private val tokenBlacklistService: TokenBlacklistService,
-    @Value("\${musichub.auth.google.client-id}") private val googleClientId: String
+    @Value("\${musichub.auth.google.client-id}") private val googleClientId: String,
+    private val googleTokenVerifierService: GoogleTokenVerifierService = GoogleTokenVerifierService(googleClientId),
+    private val transactionOperations: TransactionOperations = TransactionOperations.withoutTransaction()
 ) {
     private val log = LoggerFactory.getLogger(AuthService::class.java)
 
     companion object {
         val PASSWORD_REGEX = Regex("^(?=.*[A-Za-z])(?=.*\\d)(?=.*[!@#$%^&*()_+\\-=\\[\\]{};':\"\\\\|,.<>/?~]).{8,64}$")
-    }
-
-    private val verifier by lazy {
-        GoogleIdTokenVerifier.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance())
-            .setAudience(Collections.singletonList(googleClientId))
-            .build()
-    }
-
-    @EventListener(ApplicationReadyEvent::class)
-    fun warmUpGoogleVerifier() {
-        if (googleClientId.isBlank() || googleClientId.startsWith("your-")) {
-            return
-        }
-        Thread({
-            runCatching {
-                verifier.publicKeysManager.refresh()
-                log.debug("Google OIDC public keys warmed up successfully")
-            }.onFailure { e ->
-                log.debug("Google OIDC public key warmup skipped or failed: {}", e.message)
-            }
-        }, "google-oidc-warmup").apply {
-            isDaemon = true
-            start()
-        }
     }
 
     @Transactional(readOnly = true)
@@ -176,8 +152,7 @@ class AuthService(
     }
 
     internal open fun verifyGoogleIdToken(idTokenString: String): VerifiedGoogleUser {
-        val idToken = verifier.verify(idTokenString)
-            ?: throw IllegalArgumentException("유효하지 않은 Google ID Token입니다.")
+        val idToken = googleTokenVerifierService.verify(idTokenString)
 
         val payload = idToken.payload
         val normalizedEmail = (payload.email ?: "").trim().lowercase()
@@ -194,54 +169,55 @@ class AuthService(
         )
     }
 
-    @Transactional
     fun loginWithGoogle(idTokenString: String, deviceInfo: String?): TokenResult {
         val googleUser = verifyGoogleIdToken(idTokenString)
 
-        val identityOpt = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleUser.subject)
-        if (identityOpt.isPresent) {
-            val user = identityOpt.get().user
-            updateGoogleProfile(user, googleUser)
-            return issueTokens(user, deviceInfo)
-        }
-
-        val existingGoogleUserOpt = userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, googleUser.subject)
-        if (existingGoogleUserOpt.isPresent) {
-            val existingUser = existingGoogleUserOpt.get()
-            updateGoogleProfile(existingUser, googleUser)
-            saveGoogleIdentity(existingUser, googleUser.subject)
-            return issueTokens(existingUser, deviceInfo)
-        }
-
-        val existingByEmailOpt = userRepository.findByEmailIgnoreCase(googleUser.email)
-        if (existingByEmailOpt.isPresent) {
-            if (!googleUser.emailVerified) {
-                throw IllegalStateException("이메일 인증이 완료되지 않은 Google 계정입니다. 기존 이메일 로그인 후 [계정 보안]에서 Google 계정을 연결해 주세요.")
+        return transactionOperations.execute {
+            val identityOpt = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleUser.subject)
+            if (identityOpt.isPresent) {
+                val user = identityOpt.get().user
+                updateGoogleProfile(user, googleUser)
+                return@execute issueTokens(user, deviceInfo)
             }
-            val existingUser = existingByEmailOpt.get()
-            existingUser.email = googleUser.email
-            if (existingUser.displayName.isNullOrBlank()) {
-                existingUser.displayName = googleUser.name
-            }
-            if (existingUser.profileImageUrl.isNullOrBlank()) {
-                existingUser.profileImageUrl = googleUser.picture
-            }
-            saveGoogleIdentity(existingUser, googleUser.subject)
-            return issueTokens(existingUser, deviceInfo)
-        }
 
-        val newUser = userRepository.save(
-            User(
-                authProvider = AuthProvider.GOOGLE,
-                providerId = googleUser.subject,
-                email = googleUser.email,
-                displayName = googleUser.name,
-                profileImageUrl = googleUser.picture
+            val existingGoogleUserOpt = userRepository.findByAuthProviderAndProviderId(AuthProvider.GOOGLE, googleUser.subject)
+            if (existingGoogleUserOpt.isPresent) {
+                val existingUser = existingGoogleUserOpt.get()
+                updateGoogleProfile(existingUser, googleUser)
+                saveGoogleIdentity(existingUser, googleUser.subject)
+                return@execute issueTokens(existingUser, deviceInfo)
+            }
+
+            val existingByEmailOpt = userRepository.findByEmailIgnoreCase(googleUser.email)
+            if (existingByEmailOpt.isPresent) {
+                if (!googleUser.emailVerified) {
+                    throw IllegalStateException("이메일 인증이 완료되지 않은 Google 계정입니다. 기존 이메일 로그인 후 [계정 보안]에서 Google 계정을 연결해 주세요.")
+                }
+                val existingUser = existingByEmailOpt.get()
+                existingUser.email = googleUser.email
+                if (existingUser.displayName.isNullOrBlank()) {
+                    existingUser.displayName = googleUser.name
+                }
+                if (existingUser.profileImageUrl.isNullOrBlank()) {
+                    existingUser.profileImageUrl = googleUser.picture
+                }
+                saveGoogleIdentity(existingUser, googleUser.subject)
+                return@execute issueTokens(existingUser, deviceInfo)
+            }
+
+            val newUser = userRepository.save(
+                User(
+                    authProvider = AuthProvider.GOOGLE,
+                    providerId = googleUser.subject,
+                    email = googleUser.email,
+                    displayName = googleUser.name,
+                    profileImageUrl = googleUser.picture
+                )
             )
-        )
-        saveGoogleIdentity(newUser, googleUser.subject)
+            saveGoogleIdentity(newUser, googleUser.subject)
 
-        return issueTokens(newUser, deviceInfo)
+            issueTokens(newUser, deviceInfo)
+        }!!
     }
 
     private fun updateGoogleProfile(user: User, googleUser: VerifiedGoogleUser) {
@@ -329,5 +305,20 @@ class AuthService(
             expiresIn = jwtProvider.accessTokenValidityMs / 1000,
             user = user
         )
+    }
+
+    @Scheduled(fixedDelay = 3_600_000L, initialDelay = 300_000L)
+    fun cleanupExpiredRefreshTokens() {
+        val cutoff = Instant.now().minus(1, ChronoUnit.DAYS)
+        runCatching {
+            val deleted = transactionOperations.execute {
+                refreshTokenRepository.deleteExpiredOrRevokedBefore(cutoff, cutoff)
+            } ?: 0
+            if (deleted > 0) {
+                log.debug("Cleaned up {} expired or revoked refresh tokens", deleted)
+            }
+        }.onFailure { e ->
+            log.warn("Failed to clean up expired refresh tokens: {}", e.message)
+        }
     }
 }

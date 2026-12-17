@@ -1,19 +1,103 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 import type { AuthResponse } from '../types/auth';
 
+const PROACTIVE_REFRESH_SKEW_MS = 90_000;
+const MIN_PROACTIVE_REFRESH_DELAY_MS = 10_000;
+
 let currentAccessToken: string | null = null;
+let tokenExpiresAtMs: number | null = null;
+let proactiveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let logoutHandler: (() => void) | null = null;
+let tokenRefreshedHandler: ((response: AuthResponse) => void) | null = null;
+let inFlightRefreshPromise: Promise<AuthResponse> | null = null;
+
+function clearProactiveRefreshTimer(): void {
+  if (proactiveRefreshTimer !== null) {
+    clearTimeout(proactiveRefreshTimer);
+    proactiveRefreshTimer = null;
+  }
+}
+
+function scheduleProactiveRefresh(expiresInSeconds?: number): void {
+  clearProactiveRefreshTimer();
+  if (typeof window === 'undefined' || !expiresInSeconds || expiresInSeconds <= 0) {
+    tokenExpiresAtMs = null;
+    return;
+  }
+
+  const expiresInMs = expiresInSeconds * 1000;
+  tokenExpiresAtMs = Date.now() + expiresInMs;
+  const delayMs = Math.max(MIN_PROACTIVE_REFRESH_DELAY_MS, expiresInMs - PROACTIVE_REFRESH_SKEW_MS);
+
+  proactiveRefreshTimer = setTimeout(() => {
+    proactiveRefreshTimer = null;
+    if (!currentAccessToken) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    void refreshSessionSingleFlight().catch(() => {
+      // Background refresh failure is handled lazily on next foreground API call or focus
+    });
+  }, delayMs);
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (
+      document.visibilityState === 'visible' &&
+      currentAccessToken !== null &&
+      tokenExpiresAtMs !== null &&
+      tokenExpiresAtMs - Date.now() <= PROACTIVE_REFRESH_SKEW_MS
+    ) {
+      void refreshSessionSingleFlight().catch(() => {});
+    }
+  });
+}
 
 export function getAccessToken(): string | null {
   return currentAccessToken;
 }
 
-export function setAccessToken(token: string | null): void {
+export function setAccessToken(token: string | null, expiresInSeconds?: number): void {
   currentAccessToken = token;
+  if (!token) {
+    tokenExpiresAtMs = null;
+    clearProactiveRefreshTimer();
+    return;
+  }
+  if (typeof expiresInSeconds === 'number') {
+    scheduleProactiveRefresh(expiresInSeconds);
+  }
 }
 
 export function registerLogoutHandler(handler: () => void): void {
   logoutHandler = handler;
+}
+
+export function registerTokenRefreshedHandler(handler: (response: AuthResponse) => void): void {
+  tokenRefreshedHandler = handler;
+}
+
+export function refreshSessionSingleFlight(): Promise<AuthResponse> {
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise;
+  }
+
+  inFlightRefreshPromise = axios
+    .post<AuthResponse>('/api/auth/refresh', {}, { withCredentials: true })
+    .then((refreshResponse) => {
+      const data = refreshResponse.data;
+      setAccessToken(data.accessToken, data.expiresIn);
+      tokenRefreshedHandler?.(data);
+      return data;
+    })
+    .finally(() => {
+      inFlightRefreshPromise = null;
+    });
+
+  return inFlightRefreshPromise;
 }
 
 export const apiClient = axios.create({
@@ -37,24 +121,7 @@ apiClient.interceptors.request.use(
   },
 );
 
-let isRefreshing = false;
-let failedQueue: Array<{
-  resolve: (token: string) => void;
-  reject: (error: unknown) => void;
-}> = [];
-
-function processQueue(error: unknown, token: string | null = null): void {
-  for (const prom of failedQueue) {
-    if (error) {
-      prom.reject(error);
-    } else if (token) {
-      prom.resolve(token);
-    }
-  }
-  failedQueue = [];
-}
-
-// Response Interceptor: Refresh token on 401
+// Response Interceptor: Refresh token on 401 using shared single-flight refresh
 apiClient.interceptors.response.use(
   (response) => {
     return response;
@@ -74,48 +141,20 @@ apiClient.interceptors.response.use(
     }
 
     if (error.response?.status === 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        return new Promise<string>((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            if (originalRequest.headers) {
-              originalRequest.headers.Authorization = `Bearer ${token}`;
-            }
-            return apiClient(originalRequest);
-          })
-          .catch((err) => {
-            return Promise.reject(err);
-          });
-      }
-
       originalRequest._retry = true;
-      isRefreshing = true;
 
       try {
-        const refreshResponse = await axios.post<AuthResponse>(
-          '/api/auth/refresh',
-          {},
-          { withCredentials: true },
-        );
-
-        const newAccessToken = refreshResponse.data.accessToken;
-        setAccessToken(newAccessToken);
-        processQueue(null, newAccessToken);
-
+        const refreshData = await refreshSessionSingleFlight();
         if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+          originalRequest.headers.Authorization = `Bearer ${refreshData.accessToken}`;
         }
         return apiClient(originalRequest);
       } catch (refreshError) {
-        processQueue(refreshError, null);
         setAccessToken(null);
         if (logoutHandler) {
           logoutHandler();
         }
         return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
       }
     }
 
