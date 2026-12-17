@@ -1,15 +1,28 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ListMusic, Mic2, Pencil } from 'lucide-react';
+import {
+  ChevronDown,
+  ListMusic,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { musicApi } from '../../../../api/musicApi';
 import type { MusicFileDto } from '../../../../types/music';
 import { Badge } from '../../../atoms/Badge';
 import { Button } from '../../../atoms/Button';
+import { Spinner } from '../../../atoms/Spinner';
 import { Tooltip } from '../../../atoms/Tooltip';
 import { TrackArtwork } from '../../../molecules/TrackArtwork';
 import { EditMetadataModal } from '../../../organisms/EditMetadataModal';
+import { LyricsAutoFetchButton } from '../../../organisms/LyricsAutoFetchButton';
+import { LyricsAutoFetchModal } from '../../../organisms/LyricsAutoFetchModal';
+import { useTagSyncStore } from '../../../../stores/tagSyncStore';
+import { toast } from '../../../../stores/toastStore';
 import { cn } from '../../../../utils/cn';
-import { parseLyrics } from './lrcParser';
+import { getLrcOffsetMs, parseLyrics, setLrcOffsetMs } from './lrcParser';
 import { LyricsViewer } from './LyricsViewer';
 
 export interface PlayerLyricsOverlayProps {
@@ -33,10 +46,33 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isAutoFetchModalOpen, setIsAutoFetchModalOpen] = useState(false);
+  const [syncBarTrackId, setSyncBarTrackId] = useState<number | null>(null);
+  const [draftOffset, setDraftOffset] = useState<{ trackId: number; offsetMs: number } | null>(
+    null,
+  );
+  const [isSavingOffset, setIsSavingOffset] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [mobileSyncBarOffsetPx, setMobileSyncBarOffsetPx] = useState(0);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileSyncBarRef = useRef<HTMLDivElement>(null);
+  const activeLyricsModalJobId = useTagSyncStore((state) => state.activeLyricsModalJobId);
+
+  const handleCloseOverlay = () => {
+    setIsMobileMenuOpen(false);
+    onClose();
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !isEditModalOpen) {
+      if (e.key !== 'Escape' || !isOpen) {
+        return;
+      }
+      if (isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+        return;
+      }
+      if (!isEditModalOpen && !isAutoFetchModalOpen && !activeLyricsModalJobId) {
         onClose();
       }
     };
@@ -44,7 +80,29 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, isEditModalOpen, onClose]);
+  }, [
+    isOpen,
+    isMobileMenuOpen,
+    isEditModalOpen,
+    isAutoFetchModalOpen,
+    activeLyricsModalJobId,
+    onClose,
+  ]);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) {
+      return;
+    }
+    const handlePointerDown = (e: PointerEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [isMobileMenuOpen]);
 
   const {
     data: detailTrack,
@@ -60,7 +118,39 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
 
   const resolvedTrack = detailTrack ?? track;
   const rawLyrics = detailTrack?.lyrics ?? track.lyrics ?? null;
-  const parsedLyrics = useMemo(() => parseLyrics(rawLyrics), [rawLyrics]);
+  const isSyncBarOpen = syncBarTrackId === resolvedTrack.id;
+  const baseOffsetMs = useMemo(() => getLrcOffsetMs(rawLyrics), [rawLyrics]);
+  const draftOffsetMs =
+    draftOffset && draftOffset.trackId === resolvedTrack.id ? draftOffset.offsetMs : null;
+  const effectiveOffsetMs = draftOffsetMs ?? baseOffsetMs;
+  const previewRawLyrics = useMemo(() => {
+    if (!rawLyrics || draftOffsetMs === null) {
+      return rawLyrics;
+    }
+    return setLrcOffsetMs(rawLyrics, draftOffsetMs);
+  }, [rawLyrics, draftOffsetMs]);
+  const parsedLyrics = useMemo(() => parseLyrics(previewRawLyrics), [previewRawLyrics]);
+  const hasUnsavedOffset = draftOffsetMs !== null && draftOffsetMs !== baseOffsetMs;
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    void useTagSyncStore
+      .getState()
+      .recoverActiveLyricsJob(resolvedTrack.id, resolvedTrack.title || resolvedTrack.fileName);
+  }, [isOpen, resolvedTrack.id, resolvedTrack.title, resolvedTrack.fileName]);
 
   const artworkSrc = resolvedTrack.artworkUrl ?? track.artworkUrl ?? null;
   const hasMetadataChips = Boolean(
@@ -73,27 +163,156 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
     queryClient.invalidateQueries({ queryKey: ['recently-played'] });
     queryClient.invalidateQueries({ queryKey: ['playlists'] });
     queryClient.invalidateQueries({ queryKey: ['playlist'] });
+    setDraftOffset(null);
     onTrackUpdated(updated);
   };
 
-  return (
+  const handleAdjustOffset = (deltaMs: number) => {
+    setDraftOffset((prev) => {
+      const current = prev && prev.trackId === resolvedTrack.id ? prev.offsetMs : baseOffsetMs;
+      return { trackId: resolvedTrack.id, offsetMs: current + deltaMs };
+    });
+  };
+
+  const handleSaveOffset = async () => {
+    if (!rawLyrics || draftOffsetMs === null || isSavingOffset) {
+      return;
+    }
+    setIsSavingOffset(true);
+    try {
+      const updatedLyrics = setLrcOffsetMs(rawLyrics, draftOffsetMs);
+      const updated = await musicApi.updateMetadata(resolvedTrack.id, {
+        title: resolvedTrack.title ?? undefined,
+        artist: resolvedTrack.artist ?? undefined,
+        album: resolvedTrack.album ?? undefined,
+        year: resolvedTrack.year ?? undefined,
+        genre: resolvedTrack.genre ?? undefined,
+        trackNumber: resolvedTrack.trackNumber ?? undefined,
+        lyrics: updatedLyrics,
+      });
+      useTagSyncStore.getState().startSync(updated.id, updated.title || updated.fileName);
+      handleEditSuccess(updated);
+      setSyncBarTrackId(null);
+      toast.success('가사 싱크 오프셋을 저장했습니다.');
+    } catch {
+      toast.error('싱크 저장에 실패했습니다.');
+    } finally {
+      setIsSavingOffset(false);
+    }
+  };
+
+  const isSyncBarVisible = isSyncBarOpen && parsedLyrics.mode === 'synced';
+  const effectiveMobileTopInsetPx = isSyncBarVisible ? mobileSyncBarOffsetPx : 0;
+
+  useEffect(() => {
+    if (!isOpen || !isSyncBarVisible) {
+      return;
+    }
+    const barEl = mobileSyncBarRef.current;
+    if (!barEl) {
+      return;
+    }
+    const updateOffset = () => {
+      const height = barEl.getBoundingClientRect().height;
+      setMobileSyncBarOffsetPx(height > 0 ? Math.ceil(height + 14) : 0);
+    };
+    updateOffset();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(updateOffset);
+    observer.observe(barEl);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isOpen, isSyncBarVisible, hasUnsavedOffset, effectiveOffsetMs]);
+
+  const SYNC_ADJUST_STEPS_MS = [-500, -100, 100, 500] as const;
+
+  const renderSyncControlBar = (
+    wrapperClassName?: string,
+    ref?: React.Ref<HTMLDivElement>,
+    compactLabel = false,
+  ) => {
+    if (!isSyncBarVisible) {
+      return null;
+    }
+    return (
+      <div
+        ref={ref}
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-xl border border-white/8 bg-white/4 px-2.5 sm:px-3 py-1.5 sm:py-2 backdrop-blur-md shrink-0',
+          wrapperClassName,
+        )}
+      >
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-neutral-300">
+          <span className="font-medium">{compactLabel ? '싱크' : '싱크 조절'}</span>
+          <span className="font-mono tabular-nums text-[#a5aef3]">
+            {effectiveOffsetMs > 0
+              ? `+${(effectiveOffsetMs / 1000).toFixed(1)}s`
+              : `${(effectiveOffsetMs / 1000).toFixed(1)}s`}
+          </span>
+        </div>
+        <div className="flex items-center gap-0.5 sm:gap-1">
+          {SYNC_ADJUST_STEPS_MS.map((deltaMs) => (
+            <Button
+              key={deltaMs}
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => handleAdjustOffset(deltaMs)}
+              disabled={isSavingOffset}
+              className="px-1.5 sm:px-2 py-1 text-[11px] font-mono"
+            >
+              {deltaMs > 0 ? `+${deltaMs / 1000}s` : `${deltaMs / 1000}s`}
+            </Button>
+          ))}
+          {effectiveOffsetMs !== 0 && (
+            <button
+              type="button"
+              onClick={() => setDraftOffset({ trackId: resolvedTrack.id, offsetMs: 0 })}
+              disabled={isSavingOffset}
+              title="오프셋 초기화"
+              className="p-1 text-neutral-400 hover:text-white rounded-md hover:bg-white/8 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {hasUnsavedOffset && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleSaveOffset}
+              disabled={isSavingOffset}
+              className="ml-0.5 sm:ml-1 px-2 sm:px-2.5 py-1 text-[11px]"
+            >
+              {isSavingOffset ? <Spinner size="sm" /> : '저장'}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const overlayContent = (
     <>
       {/* Backdrop overlay */}
       <div
         className={cn(
-          'fixed inset-0 top-0 bottom-16 md:bottom-20 z-40 bg-black/60 backdrop-blur-xs transition-opacity duration-300',
+          'fixed inset-0 z-40 bg-black/60 backdrop-blur-xs transition-opacity duration-300',
           isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
         )}
-        onClick={onClose}
+        onClick={handleCloseOverlay}
         aria-hidden="true"
       />
 
-      {/* Full-height Now Playing & Lyrics Overlay above bottom player */}
+      {/* Full-height Now Playing & Lyrics Overlay extending behind bottom player dock */}
       <aside
         aria-label="지금 재생 중 및 가사"
         aria-hidden={!isOpen}
         className={cn(
-          'fixed inset-x-0 top-0 bottom-16 md:bottom-20 z-40 bg-[#08090a] border-t border-white/[0.08] flex flex-col overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          'fixed inset-0 z-40 bg-[#08090a] pb-16 md:pb-20 flex flex-col overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
           isOpen
             ? 'translate-y-0 opacity-100 pointer-events-auto'
             : 'translate-y-6 opacity-0 pointer-events-none',
@@ -109,90 +328,157 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
         )}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#08090a]/75 via-[#08090a]/90 to-[#08090a]"
+          className="pointer-events-none absolute inset-0 bg-linear-to-b from-[#08090a]/75 via-[#08090a]/90 to-[#08090a]"
         />
 
-        {/* Top Bar */}
-        <header className="relative z-10 flex items-center justify-between px-4 sm:px-8 py-3.5 border-b border-white/[0.08] bg-[#08090a]/50 backdrop-blur-md shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-1.5 rounded-lg bg-[#5e6ad2]/15 border border-[#5e6ad2]/30 text-[#8590ea] shrink-0">
-              <Mic2 className="w-4 h-4" />
-            </div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-neutral-300 truncate">
-              가사 · 곡 정보
-            </span>
-            {parsedLyrics.mode === 'synced' && (
-              <Badge variant="info" className="shrink-0">
-                LRC 싱크
-              </Badge>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
+        {/* Top-Center Subtle Close Control */}
+        <div className="relative z-20 flex justify-center pt-1.5 pb-0.5 md:pt-0 md:pb-0 md:absolute md:top-3.5 md:left-1/2 md:-translate-x-1/2 shrink-0">
+          <Tooltip content="닫기" side="bottom">
+            <button
               type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setIsEditModalOpen(true)}
+              onClick={handleCloseOverlay}
+              aria-label="가사 화면 닫기"
+              className="flex items-center justify-center w-12 h-6 rounded-full text-neutral-400/55 hover:text-neutral-100 hover:bg-white/6 transition-all cursor-pointer"
             >
-              <Pencil className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
-                {parsedLyrics.mode === 'empty' ? '가사 입력' : '가사 수정'}
-              </span>
-            </Button>
+              <ChevronDown className="w-5 h-5" />
+            </button>
+          </Tooltip>
+        </div>
 
-            <Tooltip content="재생목록으로 전환" side="bottom">
-              <Button type="button" variant="ghost" size="sm" onClick={onOpenQueue}>
-                <ListMusic className="w-4 h-4" />
-                <span className="hidden sm:inline">재생목록</span>
-              </Button>
-            </Tooltip>
-
-            <Tooltip content="닫기 (Esc)" side="bottom">
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="가사 화면 닫기"
-                className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer"
-              >
-                <ChevronDown className="w-5 h-5" />
-              </button>
-            </Tooltip>
-          </div>
-        </header>
+        {/* Desktop Top-Right Floating Queue Button */}
+        <div className="hidden md:flex items-center absolute top-4 right-6 z-20 p-1 rounded-xl border border-white/8 bg-[#0f1011]/80 backdrop-blur-md shadow-lg">
+          <Tooltip content="재생목록으로 전환" side="bottom">
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileMenuOpen(false);
+                onOpenQueue();
+              }}
+              aria-label="재생목록 열기"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-neutral-300 hover:text-white rounded-lg hover:bg-white/8 transition-colors cursor-pointer"
+            >
+              <ListMusic className="w-4 h-4" />
+              <span>재생목록</span>
+            </button>
+          </Tooltip>
+        </div>
 
         {/* Body */}
-        <div className="relative z-10 flex-1 min-h-0 w-full max-w-6xl mx-auto px-4 sm:px-8 py-4 sm:py-8 flex flex-col md:grid md:grid-cols-12 md:gap-10">
-          {/* Mobile Compact Track Info */}
-          <div className="flex md:hidden items-center gap-3 pb-4 mb-2 border-b border-white/[0.08] shrink-0">
-            <TrackArtwork
-              trackId={resolvedTrack.id}
-              hasArtwork={resolvedTrack.hasArtwork}
-              artworkUrl={artworkSrc ?? undefined}
-              title={resolvedTrack.title}
-              size="md"
-              className="w-12 h-12 rounded-xl"
-            />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-neutral-100 truncate">
-                {resolvedTrack.title || resolvedTrack.fileName}
-              </h2>
-              <p className="text-xs text-neutral-400 truncate">
-                {resolvedTrack.artist || '알 수 없는 아티스트'}
-                {resolvedTrack.album ? ` · ${resolvedTrack.album}` : ''}
-              </p>
+        <div className="relative z-10 flex-1 min-h-0 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-1 pb-0 md:py-0 flex flex-col md:grid md:grid-cols-12 md:gap-10">
+          {/* Mobile Compact Track Info + Actions */}
+          <div className="flex md:hidden items-center justify-between gap-2 pb-3 border-b border-white/8 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <TrackArtwork
+                trackId={resolvedTrack.id}
+                hasArtwork={resolvedTrack.hasArtwork}
+                artworkUrl={artworkSrc ?? undefined}
+                title={resolvedTrack.title}
+                size="md"
+                className="w-11 h-11 rounded-xl shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-semibold text-neutral-100 truncate">
+                  {resolvedTrack.title || resolvedTrack.fileName}
+                </h2>
+                <p className="text-xs text-neutral-400 truncate">
+                  {resolvedTrack.artist || '알 수 없는 아티스트'}
+                  {resolvedTrack.album ? ` - ${resolvedTrack.album}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <LyricsAutoFetchButton
+                trackId={resolvedTrack.id}
+                onOpenFetchModal={() => {
+                  setIsMobileMenuOpen(false);
+                  setIsAutoFetchModalOpen(true);
+                }}
+                size="sm"
+                compactOnMobile
+              />
+
+              <div ref={mobileMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+                  aria-label="가사 메뉴 더보기"
+                  aria-expanded={isMobileMenuOpen}
+                  className={cn(
+                    'p-1.5 rounded-lg border border-transparent text-neutral-300 hover:text-white hover:bg-white/8 transition-colors cursor-pointer',
+                    isMobileMenuOpen && 'bg-white/8 text-white',
+                  )}
+                >
+                  <MoreHorizontal className="w-4.5 h-4.5" />
+                </button>
+
+                {isMobileMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-1.5 z-30 min-w-[168px] rounded-xl border border-white/10 bg-[#14161a]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+                  >
+                    {parsedLyrics.mode === 'synced' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSyncBarTrackId((prev) =>
+                            prev === resolvedTrack.id ? null : resolvedTrack.id,
+                          );
+                          setIsMobileMenuOpen(false);
+                        }}
+                        className={cn(
+                          'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer',
+                          isSyncBarOpen
+                            ? 'bg-[#5e6ad2]/15 text-[#a5aef3]'
+                            : 'text-neutral-200 hover:bg-white/8',
+                        )}
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                        <span>싱크 조절</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        setIsEditModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-neutral-200 hover:bg-white/8 text-left transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>{parsedLyrics.mode === 'empty' ? '가사 입력' : '가사 수정'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        onOpenQueue();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-neutral-200 hover:bg-white/8 text-left transition-colors cursor-pointer"
+                    >
+                      <ListMusic className="w-3.5 h-3.5 shrink-0" />
+                      <span>재생목록</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
           {/* Desktop Left Track Info Column */}
-          <section className="hidden md:flex md:col-span-5 flex-col justify-center items-start gap-5 pr-2">
+          <section className="hidden md:flex md:col-span-5 flex-col justify-center items-start gap-5 pr-2 py-8">
             <TrackArtwork
               trackId={resolvedTrack.id}
               hasArtwork={resolvedTrack.hasArtwork}
               artworkUrl={artworkSrc ?? undefined}
               title={resolvedTrack.title}
               size="lg"
-              className="w-56 h-56 lg:w-64 lg:h-64 rounded-2xl shadow-2xl border-white/[0.12]"
+              className="w-56 h-56 lg:w-64 lg:h-64 rounded-2xl shadow-2xl border-white/12"
             />
 
             <div className="w-full space-y-1.5">
@@ -211,25 +497,85 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
                 {resolvedTrack.genre && <Badge variant="default">{resolvedTrack.genre}</Badge>}
               </div>
             )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <LyricsAutoFetchButton
+                trackId={resolvedTrack.id}
+                onOpenFetchModal={() => setIsAutoFetchModalOpen(true)}
+                size="sm"
+              />
+
+              {parsedLyrics.mode === 'synced' && (
+                <Tooltip content="싱크 미세조정" side="bottom">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      setSyncBarTrackId((prev) =>
+                        prev === resolvedTrack.id ? null : resolvedTrack.id,
+                      )
+                    }
+                    className={cn(
+                      isSyncBarOpen &&
+                        'bg-[#5e6ad2]/15 text-[#a5aef3] border-[#5e6ad2]/30 hover:bg-[#5e6ad2]/20',
+                    )}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>싱크</span>
+                  </Button>
+                </Tooltip>
+              )}
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsEditModalOpen(true)}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{parsedLyrics.mode === 'empty' ? '가사 입력' : '가사 수정'}</span>
+              </Button>
+            </div>
+
+            {renderSyncControlBar('w-full max-w-sm')}
           </section>
 
           {/* Lyrics Column */}
-          <section className="flex-1 md:col-span-7 flex flex-col min-h-0">
+          <section className="relative flex-1 md:col-span-7 flex flex-col min-h-0 md:pt-14">
+            {renderSyncControlBar(
+              'md:hidden absolute top-2 inset-x-0 z-10 bg-[#121316]/90 border-white/10 shadow-xl backdrop-blur-xl',
+              mobileSyncBarRef,
+              true,
+            )}
+
             <LyricsViewer
               key={resolvedTrack.id}
+              trackId={resolvedTrack.id}
               parsedLyrics={parsedLyrics}
               currentTime={currentTime}
+              isVisible={isOpen}
+              mobileTopInsetPx={effectiveMobileTopInsetPx}
               isLoading={isLoading && rawLyrics == null}
               isError={isError && rawLyrics == null}
               onRetry={() => {
                 void refetch();
               }}
               onEditLyrics={() => setIsEditModalOpen(true)}
+              onAutoFetchLyrics={() => setIsAutoFetchModalOpen(true)}
               onSeek={onSeek}
             />
           </section>
         </div>
       </aside>
+    </>
+  );
+
+  return (
+    <>
+      {typeof document !== 'undefined'
+        ? createPortal(overlayContent, document.body)
+        : overlayContent}
 
       {/* Inline Metadata / Lyrics Editor Modal */}
       <EditMetadataModal
@@ -237,6 +583,13 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
         onClose={() => setIsEditModalOpen(false)}
         track={resolvedTrack}
         onSuccess={handleEditSuccess}
+      />
+
+      {/* AI Lyrics Auto-Fetch Launch Modal */}
+      <LyricsAutoFetchModal
+        isOpen={isAutoFetchModalOpen}
+        onClose={() => setIsAutoFetchModalOpen(false)}
+        track={resolvedTrack}
       />
     </>
   );
