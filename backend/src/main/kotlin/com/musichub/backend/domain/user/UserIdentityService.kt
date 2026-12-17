@@ -1,15 +1,13 @@
 package com.musichub.backend.domain.user
 
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
 import com.musichub.backend.global.mail.EmailService
+import com.musichub.backend.global.security.GoogleTokenVerifierService
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionOperations
 import java.time.Instant
-import java.util.Collections
 
 data class IdentityDto(
     val provider: AuthProvider,
@@ -29,16 +27,12 @@ class UserIdentityService(
     private val passwordEncoder: PasswordEncoder,
     private val verificationManager: PasswordSetupVerificationManager,
     private val emailService: EmailService,
-    @Value("\${musichub.auth.google.client-id}") private val googleClientId: String
+    @Value("\${musichub.auth.google.client-id}") private val googleClientId: String,
+    private val googleTokenVerifierService: GoogleTokenVerifierService = GoogleTokenVerifierService(googleClientId),
+    private val transactionOperations: TransactionOperations = TransactionOperations.withoutTransaction()
 ) {
     companion object {
         val PASSWORD_REGEX = Regex("^(?=.*[A-Za-z])(?=.*\\d)(?=.*[!@#$%^&*()_+\\-=\\[\\]{};':\"\\\\|,.<>/?~]).{8,64}$")
-    }
-
-    private val verifier by lazy {
-        GoogleIdTokenVerifier.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance())
-            .setAudience(Collections.singletonList(googleClientId))
-            .build()
     }
 
     @Transactional(readOnly = true)
@@ -133,32 +127,32 @@ class UserIdentityService(
         user.passwordHash = hashed
     }
 
-    @Transactional
     fun linkGoogle(userId: Long, idTokenString: String) {
-        val idToken = verifier.verify(idTokenString)
-            ?: throw IllegalArgumentException("유효하지 않은 Google ID Token입니다.")
+        val idToken = googleTokenVerifierService.verify(idTokenString)
 
         val payload = idToken.payload
         val googleSubject = payload.subject
 
-        val existingIdentity = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleSubject)
-        if (existingIdentity.isPresent) {
-            if (existingIdentity.get().user.id != userId) {
-                throw IllegalStateException("해당 Google 계정은 이미 다른 담음 계정에 연결되어 있습니다.")
+        transactionOperations.executeWithoutResult {
+            val existingIdentity = userIdentityRepository.findByProviderAndProviderId(AuthProvider.GOOGLE, googleSubject)
+            if (existingIdentity.isPresent) {
+                if (existingIdentity.get().user.id != userId) {
+                    throw IllegalStateException("해당 Google 계정은 이미 다른 담음 계정에 연결되어 있습니다.")
+                }
+                return@executeWithoutResult
             }
-            return
-        }
 
-        val user = userRepository.findById(userId)
-            .orElseThrow { NoSuchElementException("사용자를 찾을 수 없습니다.") }
+            val user = userRepository.findById(userId)
+                .orElseThrow { NoSuchElementException("사용자를 찾을 수 없습니다.") }
 
-        userIdentityRepository.save(
-            UserIdentity(
-                user = user,
-                provider = AuthProvider.GOOGLE,
-                providerId = googleSubject
+            userIdentityRepository.save(
+                UserIdentity(
+                    user = user,
+                    provider = AuthProvider.GOOGLE,
+                    providerId = googleSubject
+                )
             )
-        )
+        }
     }
 
     @Transactional

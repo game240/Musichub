@@ -14,4 +14,17 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, Long> {
     @Modifying
     @Query("UPDATE RefreshToken r SET r.revokedAt = :now WHERE r.user.id = :userId AND r.revokedAt IS NULL")
     fun revokeAllByUserId(userId: Long, now: Instant = Instant.now())
+
+    @Modifying
+    @Query(
+        """
+        DELETE FROM RefreshToken r
+        WHERE r.expiresAt < :expiredBefore
+           OR (r.revokedAt IS NOT NULL AND r.revokedAt < :revokedBefore)
+        """
+    )
+    fun deleteExpiredOrRevokedBefore(
+        @Param("expiredBefore") expiredBefore: Instant,
+        @Param("revokedBefore") revokedBefore: Instant
+    ): Int
 }

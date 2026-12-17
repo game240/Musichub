@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { hasAuthSessionHint, useAuthStore } from './stores/authStore';
+import { isAuthenticatedRoutePath, preloadRouteChunksForPath } from './utils/routePreload';
 import { AppLayout } from './components/templates/AppLayout';
 import { QuotaIndicator } from './components/organisms/QuotaIndicator';
 import { FloatingTagSyncWidget } from './components/organisms/FloatingTagSyncWidget';
@@ -127,20 +128,11 @@ const AppContent: React.FC = () => {
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
   const hasSessionHint = useMemo(() => hasAuthSessionHint(), []);
   const [isInitializingAuth, setIsInitializingAuth] = useState(() => {
-    const initialRoute = getRouteFromPath();
-    return (
-      initialRoute === 'library' ||
-      initialRoute === 'playlist-detail' ||
-      initialRoute === 'admin-users'
-    );
+    return isAuthenticatedRoutePath(window.location.pathname);
   });
 
   useEffect(() => {
-    const initialRoute = getRouteFromPath();
-    const isAuthenticatedRoute =
-      initialRoute === 'library' ||
-      initialRoute === 'playlist-detail' ||
-      initialRoute === 'admin-users';
+    const isAuthenticatedRoute = isAuthenticatedRoutePath(window.location.pathname);
     checkAuthSession({ forceRefresh: isAuthenticatedRoute }).finally(() => {
       setIsInitializingAuth(false);
     });
@@ -151,14 +143,7 @@ const AppContent: React.FC = () => {
     if (!hasSessionHint) {
       return;
     }
-    if (currentRoute === 'library') {
-      void import('./components/pages/library/LibraryPage');
-    } else if (currentRoute === 'playlist-detail') {
-      void import('./components/pages/playlists/detail/PlaylistDetailPage');
-    } else if (currentRoute === 'home' || currentRoute === null) {
-      void import('./components/pages/home/HomePage');
-    }
-    void import('./components/pages/player/GlobalPlayer');
+    preloadRouteChunksForPath(window.location.pathname);
   }, [hasSessionHint, currentRoute]);
 
   useEffect(() => {

@@ -17,6 +17,7 @@ import axios from 'axios';
 import type { UserDto } from '../../../types/auth';
 import { useAuthStore } from '../../../stores/authStore';
 import { authApi, GOOGLE_CLIENT_ID } from '../../../api/authApi';
+import { preloadPostLoginChunks } from '../../../utils/routePreload';
 import { Button } from '../../atoms/Button';
 import { Input } from '../../atoms/Input';
 
@@ -61,6 +62,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setExpirySeconds(300);
     setResendCooldown(0);
   };
+
+  useEffect(() => {
+    const timerId = window.setTimeout(() => {
+      preloadPostLoginChunks();
+    }, 150);
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isCodeSent) {
@@ -200,7 +210,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           email: trimmedEmail,
           password,
         });
-        setAuth(res.user, res.accessToken);
+        setAuth(res.user, res.accessToken, res.expiresIn);
         onLoginSuccess?.();
       } else {
         const res = await authApi.register({
@@ -209,7 +219,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           password,
           displayName: displayName.trim() || undefined,
         });
-        setAuth(res.user, res.accessToken);
+        setAuth(res.user, res.accessToken, res.expiresIn);
         onLoginSuccess?.();
       }
     } catch (err: unknown) {
@@ -235,7 +245,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setIsLoading(true);
       setError(null);
       const res = await authApi.loginWithGoogle(credentialResponse.credential);
-      setAuth(res.user, res.accessToken);
+      setAuth(res.user, res.accessToken, res.expiresIn);
       onLoginSuccess?.();
     } catch (err: unknown) {
       let message = 'Google 로그인에 실패했습니다.';

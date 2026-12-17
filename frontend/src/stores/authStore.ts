@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import type { UserDto } from '../types/auth';
-import { getAccessToken, setAccessToken, registerLogoutHandler } from '../api/client';
+import {
+  getAccessToken,
+  setAccessToken,
+  registerLogoutHandler,
+  registerTokenRefreshedHandler,
+} from '../api/client';
 import { abortPendingLogout, authApi } from '../api/authApi';
 import { playbackApi } from '../api/playbackApi';
 import { usePlayerStore } from './playerStore';
@@ -37,12 +42,14 @@ interface AuthState {
   user: UserDto | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  setAuth: (user: UserDto, token: string) => void;
+  setAuth: (user: UserDto, token: string, expiresIn?: number) => void;
   updateStorageUsage: (deltaBytes: number) => void;
   clearAuth: () => void;
   checkAuthSession: (options?: { forceRefresh?: boolean }) => Promise<boolean>;
   logout: () => Promise<void>;
 }
+
+let inFlightSessionCheck: Promise<boolean> | null = null;
 
 export const useAuthStore = create<AuthState>((set, get) => {
   // Register interceptor fallback
@@ -51,14 +58,19 @@ export const useAuthStore = create<AuthState>((set, get) => {
     set({ user: null, isAuthenticated: false, isLoading: false });
   });
 
+  registerTokenRefreshedHandler((response) => {
+    setAuthSessionHint(true);
+    set({ user: response.user, isAuthenticated: true, isLoading: false });
+  });
+
   return {
     user: null,
     isAuthenticated: false,
     isLoading: hasAuthSessionHint(),
 
-    setAuth: (user: UserDto, token: string) => {
+    setAuth: (user: UserDto, token: string, expiresIn?: number) => {
       abortPendingLogout();
-      setAccessToken(token);
+      setAccessToken(token, expiresIn);
       setAuthSessionHint(true);
       set({ user, isAuthenticated: true, isLoading: false });
       if (typeof user.volume === 'number') {
@@ -91,34 +103,46 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     checkAuthSession: async (options) => {
+      if (inFlightSessionCheck) {
+        return inFlightSessionCheck;
+      }
+
       if (!hasAuthSessionHint() && !options?.forceRefresh) {
         setAccessToken(null);
         set({ user: null, isAuthenticated: false, isLoading: false });
         return false;
       }
 
-      try {
-        set({ isLoading: true });
-        const response = await authApi.refresh();
-        setAccessToken(response.accessToken);
-        setAuthSessionHint(true);
-        set({ user: response.user, isAuthenticated: true, isLoading: false });
-        if (typeof response.user.volume === 'number') {
-          usePlayerStore.getState().initVolumeFromUser(response.user.volume);
+      inFlightSessionCheck = (async () => {
+        try {
+          if (!get().isAuthenticated) {
+            set({ isLoading: true });
+          }
+          const response = await authApi.refresh();
+          setAccessToken(response.accessToken, response.expiresIn);
+          setAuthSessionHint(true);
+          set({ user: response.user, isAuthenticated: true, isLoading: false });
+          if (typeof response.user.volume === 'number') {
+            usePlayerStore.getState().initVolumeFromUser(response.user.volume);
+          }
+          playbackApi
+            .getPlaybackState()
+            .then((playback) => {
+              usePlayerStore.getState().initPlaybackState(playback);
+            })
+            .catch(() => {});
+          return true;
+        } catch {
+          setAccessToken(null);
+          setAuthSessionHint(false);
+          set({ user: null, isAuthenticated: false, isLoading: false });
+          return false;
+        } finally {
+          inFlightSessionCheck = null;
         }
-        playbackApi
-          .getPlaybackState()
-          .then((playback) => {
-            usePlayerStore.getState().initPlaybackState(playback);
-          })
-          .catch(() => {});
-        return true;
-      } catch {
-        setAccessToken(null);
-        setAuthSessionHint(false);
-        set({ user: null, isAuthenticated: false, isLoading: false });
-        return false;
-      }
+      })();
+
+      return inFlightSessionCheck;
     },
 
     logout: async () => {

@@ -1,4 +1,4 @@
-import { apiClient, getAccessToken } from './client';
+import { apiClient, getAccessToken, refreshSessionSingleFlight } from './client';
 import type {
   AuthResponse,
   GoogleLoginRequest,
@@ -42,8 +42,7 @@ export const authApi = {
   },
 
   async refresh(): Promise<AuthResponse> {
-    const response = await apiClient.post<AuthResponse>('/auth/refresh');
-    return response.data;
+    return refreshSessionSingleFlight();
   },
 
   async logout(accessToken?: string | null): Promise<void> {
