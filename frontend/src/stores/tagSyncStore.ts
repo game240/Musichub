@@ -1,16 +1,24 @@
 import { create } from 'zustand';
 import { musicApi } from '../api/musicApi';
 import { audioEditorApi } from '../api/audioEditorApi';
+import { lyricsApi } from '../api/lyricsApi';
 import type {
   AudioEditJobResponse,
   AudioEditJobStatus,
   AudioEditRequest,
   AudioEditSaveMode,
 } from '../types/audioEditor';
+import type {
+  LyricsAutoFetchRequest,
+  LyricsFetchJobResponse,
+  LyricsFetchSource,
+  LyricsFetchStage,
+  LyricsJobStepLog,
+} from '../types/lyrics';
 import { useAuthStore } from './authStore';
 import { usePlayerStore } from './playerStore';
 
-export type SyncTaskKind = 'tag' | 'audio-edit';
+export type SyncTaskKind = 'tag' | 'audio-edit' | 'lyrics-ai';
 
 export interface TagSyncTask {
   id: string;
@@ -21,6 +29,12 @@ export interface TagSyncTask {
   stage?: AudioEditJobStatus;
   saveMode?: AudioEditSaveMode;
   editRequest?: AudioEditRequest;
+  lyricsStage?: LyricsFetchStage;
+  lyricsSteps?: LyricsJobStepLog[];
+  lyricsSource?: LyricsFetchSource | null;
+  autoApplied?: boolean;
+  previewLyrics?: string | null;
+  lyricsRequest?: LyricsAutoFetchRequest;
   jobId?: string;
   errorMessage?: string;
   startedAt: number;
@@ -34,10 +48,22 @@ export interface StartAudioEditSyncParams {
   request: AudioEditRequest;
 }
 
+export interface StartLyricsAutoFetchSyncParams {
+  job: LyricsFetchJobResponse;
+  title: string;
+  request?: LyricsAutoFetchRequest;
+}
+
 interface TagSyncState {
   tasks: TagSyncTask[];
+  activeLyricsModalJobId: string | null;
   startSync: (trackId: number, title: string) => string;
   startAudioEditSync: (params: StartAudioEditSyncParams) => string;
+  startLyricsAutoFetchSync: (params: StartLyricsAutoFetchSyncParams) => string;
+  recoverActiveLyricsJob: (musicFileId: number, title: string) => Promise<void>;
+  applyLyricsJobResult: (taskId: string) => Promise<LyricsFetchJobResponse | null>;
+  openLyricsProgressModal: (jobId: string) => void;
+  closeLyricsProgressModal: () => void;
   retrySync: (id: string) => Promise<void>;
   removeTask: (id: string) => void;
 }
@@ -236,8 +262,133 @@ const setupAudioEditPolling = (
   activePollers.set(id, pollInterval);
 };
 
+const setupLyricsPolling = (
+  id: string,
+  jobId: string,
+  set: (fn: (state: TagSyncState) => Partial<TagSyncState>) => void,
+  get: () => TagSyncState,
+) => {
+  let pollCount = 0;
+  const maxPolls = 180; // 최대 약 180초 (1.0s * 180)
+
+  const pollInterval = setInterval(async () => {
+    pollCount++;
+
+    try {
+      const result: LyricsFetchJobResponse = await lyricsApi.getJobStatus(jobId);
+
+      if (result.status === 'COMPLETED') {
+        clearInterval(pollInterval);
+        activePollers.delete(id);
+
+        const currentTask = get().tasks.find((t) => t.id === id);
+
+        if (result.autoApplied && result.musicFile) {
+          usePlayerStore.getState().updateTrackInfo(result.musicFile);
+          get().startSync(
+            result.musicFileId,
+            currentTask?.title || result.musicFile.title || '음원',
+          );
+        }
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent<LyricsFetchJobResponse>('musichub:lyrics-job-completed', {
+              detail: result,
+            }),
+          );
+        }
+
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status: 'completed' as const,
+                  lyricsStage: 'COMPLETED',
+                  lyricsSteps: result.steps,
+                  lyricsSource: result.source,
+                  autoApplied: result.autoApplied,
+                  previewLyrics: result.previewLyrics,
+                }
+              : t,
+          ),
+        }));
+      } else if (result.status === 'FAILED') {
+        clearInterval(pollInterval);
+        activePollers.delete(id);
+
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status: 'error' as const,
+                  lyricsStage: 'FAILED',
+                  lyricsSteps: result.steps,
+                  lyricsSource: result.source,
+                  errorMessage: result.errorMessage || '가사를 가져오지 못했습니다.',
+                }
+              : t,
+          ),
+        }));
+      } else {
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  lyricsStage: result.status,
+                  lyricsSteps: result.steps,
+                  lyricsSource: result.source,
+                }
+              : t,
+          ),
+        }));
+
+        if (pollCount >= maxPolls) {
+          clearInterval(pollInterval);
+          activePollers.delete(id);
+          set((state) => ({
+            tasks: state.tasks.map((t) =>
+              t.id === id
+                ? {
+                    ...t,
+                    status: 'error' as const,
+                    lyricsStage: 'FAILED',
+                    errorMessage: '가사 생성 응답 시간이 초과되었습니다.',
+                  }
+                : t,
+            ),
+          }));
+        }
+      }
+    } catch {
+      if (pollCount >= maxPolls) {
+        clearInterval(pollInterval);
+        activePollers.delete(id);
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status: 'error' as const,
+                  lyricsStage: 'FAILED',
+                  errorMessage: '네트워크 오류로 가사 생성 상태를 확인할 수 없습니다.',
+                }
+              : t,
+          ),
+        }));
+      }
+    }
+  }, 1000);
+
+  activePollers.set(id, pollInterval);
+};
+
 export const useTagSyncStore = create<TagSyncState>((set, get) => ({
   tasks: [],
+  activeLyricsModalJobId: null,
 
   startSync: (trackId: number, title: string) => {
     const id = `sync-${trackId}-${Date.now()}`;
@@ -283,6 +434,108 @@ export const useTagSyncStore = create<TagSyncState>((set, get) => ({
     return id;
   },
 
+  startLyricsAutoFetchSync: ({ job, title, request }) => {
+    const existing = get().tasks.find((t) => t.kind === 'lyrics-ai' && t.jobId === job.jobId);
+    if (existing) {
+      return existing.id;
+    }
+
+    // Replace previous completed/errored lyrics-ai entry for the same track so the widget stays clean
+    const staleIds = get()
+      .tasks.filter(
+        (t) => t.kind === 'lyrics-ai' && t.trackId === job.musicFileId && t.status !== 'syncing',
+      )
+      .map((t) => t.id);
+    staleIds.forEach((staleId) => get().removeTask(staleId));
+
+    const id = `lyrics-${job.musicFileId}-${Date.now()}`;
+    const isFinished = job.status === 'COMPLETED';
+    const isFailed = job.status === 'FAILED';
+    const newTask: TagSyncTask = {
+      id,
+      kind: 'lyrics-ai',
+      trackId: job.musicFileId,
+      title,
+      status: isFinished ? 'completed' : isFailed ? 'error' : 'syncing',
+      lyricsStage: job.status,
+      lyricsSteps: job.steps,
+      lyricsSource: job.source,
+      autoApplied: job.autoApplied,
+      previewLyrics: job.previewLyrics,
+      lyricsRequest: request,
+      jobId: job.jobId,
+      errorMessage: job.errorMessage || undefined,
+      startedAt: Date.now(),
+    };
+
+    set((state) => ({
+      tasks: [...state.tasks, newTask],
+    }));
+
+    if (!isFinished && !isFailed) {
+      setupLyricsPolling(id, job.jobId, set, get);
+    }
+
+    return id;
+  },
+
+  recoverActiveLyricsJob: async (musicFileId: number, title: string) => {
+    try {
+      const existingActive = get().tasks.find(
+        (t) => t.kind === 'lyrics-ai' && t.trackId === musicFileId && t.status === 'syncing',
+      );
+      if (existingActive) {
+        return;
+      }
+      const activeJob = await lyricsApi.getActiveJob(musicFileId);
+      if (activeJob) {
+        get().startLyricsAutoFetchSync({ job: activeJob, title });
+      }
+    } catch {
+      // Ignore recovery errors silently
+    }
+  },
+
+  applyLyricsJobResult: async (taskId: string) => {
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task?.jobId) {
+      return null;
+    }
+    const result = await lyricsApi.applyJobResult(task.jobId);
+    if (result.musicFile) {
+      usePlayerStore.getState().updateTrackInfo(result.musicFile);
+      get().startSync(result.musicFileId, task.title || result.musicFile.title || '음원');
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent<LyricsFetchJobResponse>('musichub:lyrics-job-completed', {
+          detail: result,
+        }),
+      );
+    }
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              autoApplied: true,
+              previewLyrics: result.previewLyrics ?? t.previewLyrics,
+              lyricsSteps: result.steps,
+            }
+          : t,
+      ),
+    }));
+    return result;
+  },
+
+  openLyricsProgressModal: (jobId: string) => {
+    set({ activeLyricsModalJobId: jobId });
+  },
+
+  closeLyricsProgressModal: () => {
+    set({ activeLyricsModalJobId: null });
+  },
+
   retrySync: async (id: string) => {
     const task = get().tasks.find((t) => t.id === id);
     if (!task) {
@@ -309,7 +562,23 @@ export const useTagSyncStore = create<TagSyncState>((set, get) => ({
     }));
 
     try {
-      if (task.kind === 'audio-edit' && task.editRequest) {
+      if (task.kind === 'lyrics-ai') {
+        const job = await lyricsApi.startAutoFetch(task.trackId, task.lyricsRequest ?? {});
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  jobId: job.jobId,
+                  lyricsStage: job.status,
+                  lyricsSteps: job.steps,
+                  lyricsSource: job.source,
+                }
+              : t,
+          ),
+        }));
+        setupLyricsPolling(id, job.jobId, set, get);
+      } else if (task.kind === 'audio-edit' && task.editRequest) {
         const job = await audioEditorApi.editAudio(task.trackId, task.editRequest);
         set((state) => ({
           tasks: state.tasks.map((t) =>
