@@ -122,17 +122,19 @@ export const LyricsAutoFetchButton: React.FC<LyricsAutoFetchButtonProps> = ({
   return (
     <Button type="button" variant={variant} size={size} onClick={handleClick} className={className}>
       <Sparkles className="w-3.5 h-3.5 text-[#8590ea] shrink-0" />
-      <span>가사 찾기</span>
-      {quota && (
-        <span className="text-[11px] font-mono tabular-nums opacity-70">
-          {quota.remaining}/{quota.limit}
-          {remainingSeconds > 0 && (
-            <span className={compactOnMobile ? 'hidden sm:inline' : undefined}>
-              {` (${formatCountdown(remainingSeconds)})`}
-            </span>
-          )}
-        </span>
-      )}
+      <span className="inline-flex items-baseline gap-1.5">
+        <span>가사 찾기</span>
+        {quota && (
+          <span className="text-[11px] font-mono tabular-nums opacity-70">
+            {quota.remaining}/{quota.limit}
+            {remainingSeconds > 0 && (
+              <span className={compactOnMobile ? 'hidden sm:inline' : undefined}>
+                {` (${formatCountdown(remainingSeconds)})`}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
     </Button>
   );
 };
