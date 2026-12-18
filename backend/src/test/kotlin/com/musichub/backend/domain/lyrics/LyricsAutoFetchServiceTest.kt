@@ -558,4 +558,209 @@ class LyricsAutoFetchServiceTest {
         // Only Pass 1 invoked findBestMatch (Pass 2 had empty candidates, Pass 2.5 skipped duplicate query)
         Mockito.verify(lrclibClient, Mockito.times(1)).findBestMatch(anyNonNull(emptyList()), Mockito.any(), Mockito.eq(200_000L))
     }
+
+    @Test
+    fun `Pass 3 advances sliding cursor window so later chunks exclude earlier lines`() {
+        val track = sampleTrack(lyrics = null)
+        val eightLines = (0 until 8).joinToString("\n") { "Line $it" }
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L)))
+            .willReturn(
+                LrclibLookupResult(
+                    record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                    syncedLyrics = null,
+                    plainLyrics = eightLines,
+                    durationMismatched = false
+                )
+            )
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("cursor-chunk-", ".mp3").apply { deleteOnExit() }
+        val twoChunks = ChunkedAudioResult(
+            totalDurationSec = 90.0,
+            chunks = listOf(
+                AudioChunk(0, dummyChunkFile, 0.0, 50.0),
+                AudioChunk(1, dummyChunkFile, 46.0, 44.0)
+            )
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(twoChunks)
+
+        val observedCandidateStarts = mutableListOf<Int>()
+        given(
+            geminiLyricsClient.alignChunkWithLyrics(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                chunkStartSec = Mockito.anyDouble(),
+                totalDurationSec = Mockito.anyDouble(),
+                numberedLines = anyNonNull(emptyList())
+            )
+        ).willAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val candidates = invocation.getArgument<List<Pair<Int, String>>>(4)
+            observedCandidateStarts.add(candidates.first().first)
+            if (observedCandidateStarts.size == 1) {
+                GeminiChunkAlignmentResponse(
+                    lines = (0..5).map { idx -> GeminiAlignedLine(idx, (idx + 1) * 6.0) }
+                )
+            } else {
+                GeminiChunkAlignmentResponse(
+                    lines = listOf(
+                        GeminiAlignedLine(6, 5.0),
+                        GeminiAlignedLine(7, 12.0)
+                    )
+                )
+            }
+        }
+
+        given(musicFileService.getMusicFile(1L, 10L)).willReturn(track)
+        val updatedTrack = sampleTrack(lyrics = "[by:Musichub AI]\n[00:06.00]Line 0")
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(10L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        val record = LyricsJobRecord(
+            jobId = "job-sliding-cursor",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        // Chunk 0 matched 0..5 -> cursor=5 -> chunk 1 windowStart = max(0, 5 - 3) = 2
+        assertEquals(listOf(0, 2), observedCandidateStarts)
+    }
+
+    @Test
+    fun `Pass 3 falls back to direct audio transcription when 30s alignment retry still fails validation`() {
+        val track = sampleTrack(lyrics = null)
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L)))
+            .willReturn(
+                LrclibLookupResult(
+                    record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                    syncedLyrics = null,
+                    plainLyrics = "Line A\nLine B\nLine C",
+                    durationMismatched = false
+                )
+            )
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("fallback-chunk-", ".mp3").apply { deleteOnExit() }
+        val chunk50 = ChunkedAudioResult(
+            totalDurationSec = 60.0,
+            chunks = listOf(AudioChunk(0, dummyChunkFile, 0.0, 60.0))
+        )
+        val chunk30 = ChunkedAudioResult(
+            totalDurationSec = 60.0,
+            chunks = listOf(
+                AudioChunk(0, dummyChunkFile, 0.0, 30.0),
+                AudioChunk(1, dummyChunkFile, 27.0, 33.0)
+            )
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(chunk50)
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(30.0), Mockito.eq(3.0)))
+            .willReturn(chunk30)
+
+        // Both 50s alignment and 30s retry alignment fail timeline validation with inversions
+        given(
+            geminiLyricsClient.alignChunkWithLyrics(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                chunkStartSec = Mockito.anyDouble(),
+                totalDurationSec = Mockito.anyDouble(),
+                numberedLines = anyNonNull(emptyList())
+            )
+        ).willReturn(
+            GeminiChunkAlignmentResponse(
+                lines = listOf(
+                    GeminiAlignedLine(0, 30.0),
+                    GeminiAlignedLine(1, 10.0),
+                    GeminiAlignedLine(2, 40.0)
+                )
+            )
+        ).willReturn(
+            GeminiChunkAlignmentResponse(
+                lines = listOf(
+                    GeminiAlignedLine(0, 20.0),
+                    GeminiAlignedLine(1, 5.0)
+                )
+            )
+        ).willReturn(
+            GeminiChunkAlignmentResponse(
+                lines = listOf(
+                    GeminiAlignedLine(2, 10.0)
+                )
+            )
+        )
+
+        given(
+            geminiLyricsClient.transcribeAndAlignChunk(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                title = Mockito.anyString(),
+                artist = Mockito.any()
+            )
+        ).willReturn(
+            GeminiChunkTranscriptionResponse(
+                instrumental = false,
+                lines = listOf(
+                    GeminiTranscribedLine(5.0, "Vocal A"),
+                    GeminiTranscribedLine(15.0, "Vocal B")
+                )
+            )
+        ).willReturn(
+            GeminiChunkTranscriptionResponse(
+                instrumental = false,
+                lines = listOf(
+                    GeminiTranscribedLine(8.0, "Vocal C") // 27 + 8 = 35s
+                )
+            )
+        )
+
+        given(musicFileService.getMusicFile(1L, 10L)).willReturn(track)
+        val updatedTrack = sampleTrack(lyrics = "[by:Musichub AI]\n[00:05.00]Vocal A")
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(10L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        val record = LyricsJobRecord(
+            jobId = "job-option-b-fallback",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertEquals(LyricsFetchSource.AI_AUDIO, res.source)
+        assertTrue(res.previewLyrics!!.contains("[00:05.00]Vocal A"))
+        assertTrue(res.previewLyrics!!.contains("[00:35.00]Vocal C"))
+        Mockito.verify(geminiLyricsClient, Mockito.times(2)).transcribeAndAlignChunk(
+            chunkFile = anyNonNull(dummyChunkFile),
+            chunkDurationSec = Mockito.anyDouble(),
+            title = Mockito.anyString(),
+            artist = Mockito.any()
+        )
+    }
 }

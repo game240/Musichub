@@ -40,6 +40,9 @@ class LrcPostProcessor {
         private const val MAX_CONSECUTIVE_DUPLICATE_TEXT = 4
         private const val MIN_COVERAGE_RATIO = 0.45
         private const val INVERSION_TOLERANCE_SEC = 0.6
+        private const val OVERLAP_SAME_LINE_TOLERANCE_SEC = 8.0
+        private const val MIN_LINES_FOR_OUTLIER_PRUNING = 8
+        private const val MAX_PRUNED_OUTLIER_RATIO = 0.20
 
         private val HALLUCINATION_PHRASES = listOf(
             "thank you for watching",
@@ -62,22 +65,7 @@ class LrcPostProcessor {
             throw LrcValidationException("정렬할 가사 줄이 비어 있습니다.")
         }
 
-        val bestByLine = mutableMapOf<Int, Pair<Double, Double>>() // lineIndex -> (absTimeSec, edgeConfidence)
-
-        for (obs in observations) {
-            if (obs.lineIndex !in cleanLines.indices) continue
-            if (!obs.localTimeSec.isFinite() || obs.localTimeSec < -0.5 || obs.localTimeSec > obs.chunkDurationSec + 0.8) {
-                continue
-            }
-            val clampedLocal = obs.localTimeSec.coerceIn(0.0, obs.chunkDurationSec)
-            val absTime = (obs.chunkStartSec + clampedLocal).coerceIn(0.0, totalDurationSec)
-            val edgeDist = min(clampedLocal, obs.chunkDurationSec - clampedLocal)
-
-            val existing = bestByLine[obs.lineIndex]
-            if (existing == null || edgeDist > existing.second) {
-                bestByLine[obs.lineIndex] = absTime to edgeDist
-            }
-        }
+        val bestByLine = reconcileObservationsByTime(cleanLines, observations, totalDurationSec)
 
         val minRequired = if (cleanLines.size >= 4) max(2, (cleanLines.size * MIN_COVERAGE_RATIO).toInt()) else 1
         if (bestByLine.size < minRequired) {
@@ -93,14 +81,22 @@ class LrcPostProcessor {
                 inversions++
             }
         }
-        if (inversions > 0) {
-            throw LrcValidationException("가사 타임스탬프 순서가 역전되었습니다 (역전 횟수: $inversions).")
+
+        val resolvedEntries = if (inversions > 0) {
+            val pruned = if (cleanLines.size >= MIN_LINES_FOR_OUTLIER_PRUNING) {
+                pruneMinorityInversions(sortedEntries, minRequired)
+            } else {
+                null
+            }
+            pruned ?: throw LrcValidationException("가사 타임스탬프 순서가 역전되었습니다 (역전 횟수: $inversions).")
+        } else {
+            sortedEntries
         }
 
         // Enforce strictly non-decreasing order for tiny <= 0.6s jitter
         val resultLines = mutableListOf<TimedLyricLine>()
         var lastTime = 0.0
-        for (entry in sortedEntries) {
+        for (entry in resolvedEntries) {
             val resolvedTime = max(lastTime, entry.value.first)
             lastTime = resolvedTime
             resultLines.add(TimedLyricLine(timeSec = resolvedTime, text = cleanLines[entry.key]))
@@ -108,6 +104,107 @@ class LrcPostProcessor {
 
         validateTimelineQuality(resultLines, totalDurationSec)
         return formatLrc(resultLines)
+    }
+
+    private fun reconcileObservationsByTime(
+        cleanLines: List<String>,
+        observations: List<ChunkAlignmentObservation>,
+        totalDurationSec: Double
+    ): MutableMap<Int, Pair<Double, Double>> {
+        val normalizedByLine = cleanLines.map(::normalizeForCompare)
+        val validTimed = observations.mapNotNull { obs ->
+            if (obs.lineIndex !in cleanLines.indices) return@mapNotNull null
+            if (!obs.localTimeSec.isFinite() || obs.localTimeSec < -0.5 || obs.localTimeSec > obs.chunkDurationSec + 0.8) {
+                return@mapNotNull null
+            }
+            val clampedLocal = obs.localTimeSec.coerceIn(0.0, obs.chunkDurationSec)
+            val absTime = (obs.chunkStartSec + clampedLocal).coerceIn(0.0, totalDurationSec)
+            val edgeDist = min(clampedLocal, obs.chunkDurationSec - clampedLocal)
+            Triple(obs.lineIndex, absTime, edgeDist)
+        }.sortedWith(compareBy<Triple<Int, Double, Double>> { it.second }.thenByDescending { it.third })
+
+        val bestByLine = mutableMapOf<Int, Pair<Double, Double>>()
+        var cursorIdx = -1
+
+        for ((origIdx, absTime, edgeDist) in validTimed) {
+            val existingOrig = bestByLine[origIdx]
+            val isOverlapReobservation = existingOrig != null &&
+                abs(existingOrig.first - absTime) <= OVERLAP_SAME_LINE_TOLERANCE_SEC
+            val origNorm = normalizedByLine[origIdx]
+
+            val targetIdx = when {
+                isOverlapReobservation -> origIdx
+                origIdx < cursorIdx - 2 -> {
+                    val forwardCandidate = (max(0, cursorIdx - 1) until cleanLines.size).firstOrNull { candIdx ->
+                        if (normalizedByLine[candIdx] != origNorm) return@firstOrNull false
+                        val existingCand = bestByLine[candIdx]
+                        existingCand == null || abs(existingCand.first - absTime) <= OVERLAP_SAME_LINE_TOLERANCE_SEC
+                    }
+                    forwardCandidate ?: origIdx
+                }
+                origIdx > cursorIdx + 1 -> {
+                    val earlierCandidate = (cursorIdx + 1 until origIdx).firstOrNull { candIdx ->
+                        normalizedByLine[candIdx] == origNorm && bestByLine[candIdx] == null
+                    }
+                    earlierCandidate ?: origIdx
+                }
+                else -> origIdx
+            }
+
+            val existing = bestByLine[targetIdx]
+            if (existing == null || (abs(existing.first - absTime) <= OVERLAP_SAME_LINE_TOLERANCE_SEC && edgeDist > existing.second)) {
+                bestByLine[targetIdx] = absTime to edgeDist
+            }
+            cursorIdx = max(cursorIdx, targetIdx)
+        }
+
+        return bestByLine
+    }
+
+    private fun pruneMinorityInversions(
+        sortedEntries: List<Map.Entry<Int, Pair<Double, Double>>>,
+        minRequired: Int
+    ): List<Map.Entry<Int, Pair<Double, Double>>>? {
+        val n = sortedEntries.size
+        if (n < minRequired) return null
+
+        val dpLen = IntArray(n) { 1 }
+        val dpPrev = IntArray(n) { -1 }
+        val chainEndTime = DoubleArray(n) { sortedEntries[it].value.first }
+
+        for (i in 0 until n) {
+            val rawCurr = sortedEntries[i].value.first
+            for (j in 0 until i) {
+                if (rawCurr >= chainEndTime[j] - INVERSION_TOLERANCE_SEC && dpLen[j] + 1 > dpLen[i]) {
+                    dpLen[i] = dpLen[j] + 1
+                    dpPrev[i] = j
+                    chainEndTime[i] = max(chainEndTime[j], rawCurr)
+                }
+            }
+        }
+
+        var bestEnd = 0
+        for (i in 1 until n) {
+            if (dpLen[i] > dpLen[bestEnd]) {
+                bestEnd = i
+            }
+        }
+
+        val keptCount = dpLen[bestEnd]
+        val removedCount = n - keptCount
+        val maxAllowedRemoved = max(2, (n * MAX_PRUNED_OUTLIER_RATIO).toInt())
+        if (keptCount < minRequired || removedCount > maxAllowedRemoved) {
+            return null
+        }
+
+        val kept = ArrayList<Map.Entry<Int, Pair<Double, Double>>>(keptCount)
+        var cur = bestEnd
+        while (cur != -1) {
+            kept.add(sortedEntries[cur])
+            cur = dpPrev[cur]
+        }
+        kept.reverse()
+        return kept
     }
 
     fun mergeTranscribedChunks(

@@ -696,6 +696,9 @@ class LyricsAutoFetchService(
             runAlignmentAttempt(record, initialChunks, verifiedPlainLyrics, primaryQuery)
         } catch (firstErr: LrcValidationException) {
             if (maxValidationRetries < 1 || record.usingCompactRetryChunks) {
+                if (!verifiedPlainLyrics.isNullOrBlank() && record.usingCompactRetryChunks) {
+                    return fallbackToPureTranscription(record, initialChunks, primaryQuery, firstErr)
+                }
                 throw firstErr
             }
             logger.warn("First alignment validation failed for job {}: {}. Retrying once with 30s chunks.", record.jobId, firstErr.message)
@@ -715,10 +718,40 @@ class LyricsAutoFetchService(
             record.usingCompactRetryChunks = true
             record.alignmentObservationsByChunk.clear()
             record.transcriptionObservationsByChunk.clear()
-            runAlignmentAttempt(record, retryChunks, verifiedPlainLyrics, primaryQuery)
+            try {
+                runAlignmentAttempt(record, retryChunks, verifiedPlainLyrics, primaryQuery)
+            } catch (secondErr: LrcValidationException) {
+                if (verifiedPlainLyrics.isNullOrBlank()) {
+                    throw secondErr
+                }
+                fallbackToPureTranscription(record, retryChunks, primaryQuery, secondErr)
+            }
         }.also {
             record.updateStep(LyricsFetchStage.ALIGNING_TIMELINE, LyricsStepStatus.DONE, "가사 싱크 생성 및 검증을 완료했습니다.")
         }
+    }
+
+    private fun fallbackToPureTranscription(
+        record: LyricsJobRecord,
+        chunks: ChunkedAudioResult,
+        primaryQuery: LyricsSearchQuery,
+        cause: LrcValidationException
+    ): String {
+        logger.warn(
+            "Aligned lyrics validation still failed for job {} ({}). Falling back to direct audio transcription.",
+            record.jobId,
+            cause.message
+        )
+        record.verifiedPlainLyrics = null
+        record.resolvedSource = LyricsFetchSource.AI_AUDIO
+        record.alignmentObservationsByChunk.clear()
+        record.transcriptionObservationsByChunk.clear()
+        record.updateStep(
+            LyricsFetchStage.ALIGNING_TIMELINE,
+            LyricsStepStatus.ACTIVE,
+            "원문 가사와 음원 구성이 달라 오디오 기준으로 가사 싱크를 다시 생성하고 있습니다."
+        )
+        return runAlignmentAttempt(record, chunks, null, primaryQuery)
     }
 
     private fun runAlignmentAttempt(
@@ -733,20 +766,30 @@ class LyricsAutoFetchService(
                 .filter { it.isNotEmpty() }
             val numbered = cleanLines.mapIndexed { idx, text -> idx to text }
             val observations = mutableListOf<ChunkAlignmentObservation>()
+            var cursorLineIndex = 0
 
             for (chunk in chunkResult.chunks) {
                 val cached = record.alignmentObservationsByChunk[chunk.index]
                 if (cached != null) {
                     observations.addAll(cached)
+                    cursorLineIndex = advanceCursorLineIndex(
+                        currentCursor = cursorLineIndex,
+                        chunkObs = cached,
+                        totalLines = cleanLines.size,
+                        chunkDurationSec = chunk.durationSec,
+                        totalDurationSec = chunkResult.totalDurationSec
+                    )
                     continue
                 }
 
+                val windowStart = (cursorLineIndex - 3).coerceIn(0, (numbered.size - 1).coerceAtLeast(0))
+                val candidateWindow = numbered.subList(windowStart, numbered.size)
                 val aligned = geminiLyricsClient.alignChunkWithLyrics(
                     chunkFile = chunk.file,
                     chunkDurationSec = chunk.durationSec,
                     chunkStartSec = chunk.startSec,
                     totalDurationSec = chunkResult.totalDurationSec,
-                    numberedLines = numbered
+                    numberedLines = candidateWindow
                 )
                 val chunkObs = aligned.lines.map { line ->
                     ChunkAlignmentObservation(
@@ -759,6 +802,13 @@ class LyricsAutoFetchService(
                 }
                 record.alignmentObservationsByChunk[chunk.index] = chunkObs
                 observations.addAll(chunkObs)
+                cursorLineIndex = advanceCursorLineIndex(
+                    currentCursor = cursorLineIndex,
+                    chunkObs = chunkObs,
+                    totalLines = cleanLines.size,
+                    chunkDurationSec = chunk.durationSec,
+                    totalDurationSec = chunkResult.totalDurationSec
+                )
             }
 
             return lrcPostProcessor.mergeAlignedChunks(
@@ -802,6 +852,37 @@ class LyricsAutoFetchService(
             observations = observations,
             totalDurationSec = chunkResult.totalDurationSec
         )
+    }
+
+    private fun advanceCursorLineIndex(
+        currentCursor: Int,
+        chunkObs: List<ChunkAlignmentObservation>,
+        totalLines: Int,
+        chunkDurationSec: Double,
+        totalDurationSec: Double
+    ): Int {
+        if (chunkObs.isEmpty() || totalLines <= 0) {
+            return currentCursor
+        }
+        val durationRatio = if (totalDurationSec > 0.0) {
+            (chunkDurationSec / totalDurationSec).coerceIn(0.05, 1.0)
+        } else {
+            0.5
+        }
+        val maxChunkAdvance = maxOf(18, kotlin.math.ceil(totalLines * durationRatio * 2.2).toInt())
+        val maxAllowedIdx = minOf(totalLines - 1, currentCursor + maxChunkAdvance)
+
+        var highestValid = currentCursor
+        val sortedValid = chunkObs
+            .filter { it.lineIndex in 0..maxAllowedIdx && it.lineIndex >= currentCursor - 3 }
+            .sortedBy { it.localTimeSec }
+
+        for (obs in sortedValid) {
+            if (obs.lineIndex >= highestValid - 1 && obs.lineIndex > highestValid) {
+                highestValid = obs.lineIndex
+            }
+        }
+        return highestValid.coerceIn(currentCursor, totalLines - 1)
     }
 
     private fun finalizeSuccess(record: LyricsJobRecord, lrcText: String) {

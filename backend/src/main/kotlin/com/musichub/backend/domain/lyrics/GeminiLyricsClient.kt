@@ -244,6 +244,7 @@ class GeminiLyricsClient(
     ): GeminiChunkAlignmentResponse {
         ensureConfigured()
         val encodedAudio = Base64.getEncoder().encodeToString(chunkFile.readBytes())
+        val firstCandidateIndex = numberedLines.firstOrNull()?.first ?: 0
 
         val prompt = buildString {
             appendLine("You are synchronizing song lyrics to an audio segment.")
@@ -254,6 +255,10 @@ class GeminiLyricsClient(
             appendLine("Identify ONLY the lyric lines from the candidate list below that are actually sung in this audio clip.")
             appendLine("For each sung line in this clip, return its lineIndex and the exact clip-local onset timestamp timeSec in [0.0, ${"%.2f".format(chunkDurationSec)}].")
             appendLine("Anchor timeSec tightly to when the vocalist starts singing that line. Do not guess lines that belong outside this clip.")
+            appendLine("Matched lineIndex values MUST increase monotonically with timeSec in playback order.")
+            if (firstCandidateIndex > 0) {
+                appendLine("Candidate lines start at lineIndex $firstCandidateIndex because earlier lines appeared in prior segments.")
+            }
             appendLine()
             appendLine("Candidate lyric lines:")
             for ((idx, text) in numberedLines) {
