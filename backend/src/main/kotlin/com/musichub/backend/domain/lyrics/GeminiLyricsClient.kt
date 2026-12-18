@@ -8,6 +8,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientResponseException
 import java.io.File
 import java.util.Base64
 
@@ -311,14 +312,25 @@ class GeminiLyricsClient(
 
     private fun callGenerateContent(model: String, requestBody: Map<String, Any>): String {
         val url = "$baseUrl/models/$model:generateContent"
-        val responseMap = restClient.post()
-            .uri(url)
-            .header("x-goog-api-key", apiKey)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(requestBody)
-            .retrieve()
-            .body(Map::class.java)
-            ?: throw IllegalStateException("Gemini API 응답이 비어 있습니다.")
+        val responseMap = try {
+            restClient.post()
+                .uri(url)
+                .header("x-goog-api-key", apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody)
+                .retrieve()
+                .body(Map::class.java)
+                ?: throw IllegalStateException("Gemini API 응답이 비어 있습니다.")
+        } catch (ex: RestClientResponseException) {
+            val statusCode = ex.statusCode.value()
+            logger.warn("Gemini API call failed with HTTP {}: {}", statusCode, ex.responseBodyAsString)
+            val friendlyMessage = when (statusCode) {
+                503 -> "AI 서버에 일시적으로 요청이 몰려 처리하지 못했습니다 (503). 잠시 후 다시 시도해 주세요."
+                429 -> "AI API 요청 한도를 초과했습니다 (429). 잠시 후 다시 시도해 주세요."
+                else -> "AI API 호출에 실패했습니다 (HTTP $statusCode)."
+            }
+            throw IllegalStateException(friendlyMessage, ex)
+        }
 
         val candidates = responseMap["candidates"] as? List<*>
             ?: throw IllegalStateException("Gemini API 응답에 candidates가 없습니다.")

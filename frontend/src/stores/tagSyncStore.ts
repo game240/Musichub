@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { create } from 'zustand';
 import { musicApi } from '../api/musicApi';
 import { audioEditorApi } from '../api/audioEditorApi';
@@ -563,7 +564,20 @@ export const useTagSyncStore = create<TagSyncState>((set, get) => ({
 
     try {
       if (task.kind === 'lyrics-ai') {
-        const job = await lyricsApi.startAutoFetch(task.trackId, task.lyricsRequest ?? {});
+        let job: LyricsFetchJobResponse;
+        if (task.jobId) {
+          try {
+            job = await lyricsApi.retryJob(task.jobId);
+          } catch (retryErr: unknown) {
+            if (axios.isAxiosError(retryErr) && retryErr.response?.status === 404) {
+              job = await lyricsApi.startAutoFetch(task.trackId, task.lyricsRequest ?? {});
+            } else {
+              throw retryErr;
+            }
+          }
+        } else {
+          job = await lyricsApi.startAutoFetch(task.trackId, task.lyricsRequest ?? {});
+        }
         set((state) => ({
           tasks: state.tasks.map((t) =>
             t.id === id

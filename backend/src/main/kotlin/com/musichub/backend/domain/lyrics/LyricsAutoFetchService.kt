@@ -108,11 +108,21 @@ internal class LyricsJobRecord(
     val mode: LyricsFetchMode,
     val applyStrategy: LyricsApplyStrategy,
     @Volatile var status: LyricsFetchStage = LyricsFetchStage.QUEUED,
+    @Volatile var resumeFromStage: LyricsFetchStage = LyricsFetchStage.SEARCHING_DB,
     @Volatile var source: LyricsFetchSource? = null,
     @Volatile var autoApplied: Boolean = false,
     @Volatile var previewLyrics: String? = null,
     @Volatile var musicFile: MusicFileDto? = null,
     @Volatile var errorMessage: String? = null,
+    @Volatile var cleanedQueries: List<LyricsSearchQuery>? = null,
+    @Volatile var verifiedPlainLyrics: String? = null,
+    @Volatile var resolvedSource: LyricsFetchSource? = null,
+    @Volatile var audioWorkDir: File? = null,
+    @Volatile var audioSourceFile: File? = null,
+    @Volatile var preparedChunks: ChunkedAudioResult? = null,
+    @Volatile var usingCompactRetryChunks: Boolean = false,
+    val alignmentObservationsByChunk: ConcurrentHashMap<Int, List<ChunkAlignmentObservation>> = ConcurrentHashMap(),
+    val transcriptionObservationsByChunk: ConcurrentHashMap<Int, List<ChunkTranscriptionObservation>> = ConcurrentHashMap(),
     val steps: MutableList<LyricsJobStepLog> = mutableListOf(
         LyricsJobStepLog(LyricsFetchStage.SEARCHING_DB, "가사 데이터베이스 검색", null, LyricsStepStatus.PENDING),
         LyricsJobStepLog(LyricsFetchStage.NORMALIZING_QUERY, "제목 및 아티스트 표기 보정", null, LyricsStepStatus.PENDING),
@@ -121,6 +131,16 @@ internal class LyricsJobRecord(
         LyricsJobStepLog(LyricsFetchStage.SAVING, "가사 저장", null, LyricsStepStatus.PENDING)
     )
 ) {
+    companion object {
+        private val STAGE_ORDER = listOf(
+            LyricsFetchStage.SEARCHING_DB,
+            LyricsFetchStage.NORMALIZING_QUERY,
+            LyricsFetchStage.PREPARING_AUDIO,
+            LyricsFetchStage.ALIGNING_TIMELINE,
+            LyricsFetchStage.SAVING
+        )
+    }
+
     @Synchronized
     fun updateStep(stage: LyricsFetchStage, status: LyricsStepStatus, detail: String? = null) {
         val idx = steps.indexOfFirst { it.stage == stage }
@@ -131,6 +151,42 @@ internal class LyricsJobRecord(
                 updatedAt = Instant.now()
             )
         }
+    }
+
+    @Synchronized
+    fun prepareForRetry(): LyricsFetchStage {
+        if (status != LyricsFetchStage.FAILED) {
+            throw IllegalStateException("실패한 작업만 재시도할 수 있습니다.")
+        }
+        val targetStage = if (resumeFromStage in STAGE_ORDER) resumeFromStage else LyricsFetchStage.SEARCHING_DB
+        val targetIdx = STAGE_ORDER.indexOf(targetStage)
+        errorMessage = null
+        status = targetStage
+        for (i in steps.indices) {
+            val stepStageIdx = STAGE_ORDER.indexOf(steps[i].stage)
+            if (stepStageIdx == targetIdx) {
+                steps[i] = steps[i].copy(
+                    status = LyricsStepStatus.ACTIVE,
+                    detail = "중단된 단계부터 다시 시도하고 있습니다.",
+                    updatedAt = Instant.now()
+                )
+            } else if (stepStageIdx > targetIdx) {
+                steps[i] = steps[i].copy(
+                    status = LyricsStepStatus.PENDING,
+                    detail = null,
+                    updatedAt = Instant.now()
+                )
+            }
+        }
+        return targetStage
+    }
+
+    @Synchronized
+    fun cleanupWorkDir() {
+        audioWorkDir?.deleteRecursively()
+        audioWorkDir = null
+        audioSourceFile = null
+        preparedChunks = null
     }
 
     @Synchronized
@@ -171,6 +227,9 @@ class LyricsAutoFetchService(
     private val jobs: Cache<String, LyricsJobRecord> = Caffeine.newBuilder()
         .expireAfterWrite(Duration.ofMinutes(20))
         .maximumSize(2000)
+        .removalListener<String, LyricsJobRecord> { _, value, _ ->
+            value?.cleanupWorkDir()
+        }
         .build()
 
     private val activeJobByTrack = ConcurrentHashMap<Long, String>()
@@ -263,6 +322,34 @@ class LyricsAutoFetchService(
         return record.toResponse()
     }
 
+    fun retryJob(userId: Long, jobId: String): LyricsFetchJobResponse {
+        val record = jobs.getIfPresent(jobId)
+            ?: throw NoSuchElementException("재시도할 가사 작업을 찾을 수 없습니다.")
+        if (record.userId != userId) {
+            throw org.springframework.security.access.AccessDeniedException("해당 작업에 접근할 수 없습니다.")
+        }
+
+        val existingActiveId = activeJobByTrack[record.musicFileId]
+        if (existingActiveId != null && existingActiveId != record.jobId) {
+            val activeRecord = jobs.getIfPresent(existingActiveId)
+            if (activeRecord != null &&
+                activeRecord.status != LyricsFetchStage.COMPLETED &&
+                activeRecord.status != LyricsFetchStage.FAILED
+            ) {
+                throw IllegalStateException("해당 곡의 다른 가사 작업이 이미 진행 중입니다.")
+            }
+        }
+
+        record.prepareForRetry()
+        activeJobByTrack[record.musicFileId] = record.jobId
+
+        CompletableFuture.runAsync({
+            executeJob(record)
+        }, executor)
+
+        return record.toResponse()
+    }
+
     fun applyJobResult(userId: Long, jobId: String): LyricsFetchJobResponse {
         val record = jobs.getIfPresent(jobId)
             ?: throw NoSuchElementException("가사 생성 작업을 찾을 수 없습니다.")
@@ -281,43 +368,55 @@ class LyricsAutoFetchService(
 
     internal fun executeJob(record: LyricsJobRecord) {
         try {
-            val cleanedQueries = lyricsQueryCleaner.buildCandidates(
+            val startStageIndex = stageOrderIndex(record.resumeFromStage)
+            val cleanedQueries = record.cleanedQueries ?: lyricsQueryCleaner.buildCandidates(
                 rawTitle = record.initialTitle,
                 rawArtist = record.initialArtist,
                 fileName = record.fileName
-            )
+            ).also { record.cleanedQueries = it }
+
             if (cleanedQueries.isEmpty()) {
                 failJob(record, LyricsFetchStage.SEARCHING_DB, "곡 제목이나 파일명이 비어 있어 가사를 검색할 수 없습니다.")
                 return
             }
 
             // Pass 1: Direct LRCLIB lookup
-            record.status = LyricsFetchStage.SEARCHING_DB
-            record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.ACTIVE, "등록된 곡 정보로 싱크 가사를 찾고 있습니다.")
-            val pass1 = lrclibClient.findBestMatch(cleanedQueries, record.album, record.durationMs)
+            if (startStageIndex <= stageOrderIndex(LyricsFetchStage.SEARCHING_DB)) {
+                record.resumeFromStage = LyricsFetchStage.SEARCHING_DB
+                record.status = LyricsFetchStage.SEARCHING_DB
+                record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.ACTIVE, "등록된 곡 정보로 싱크 가사를 찾고 있습니다.")
+                val pass1 = lrclibClient.findBestMatch(cleanedQueries, record.album, record.durationMs)
 
-            if (pass1 != null && !pass1.syncedLyrics.isNullOrBlank() && !pass1.durationMismatched) {
-                val matchedName = listOfNotNull(pass1.record.artistName, pass1.record.trackName).joinToString(" - ")
-                record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.DONE, "싱크가 포함된 가사를 찾았습니다 ($matchedName).")
-                record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.SKIPPED, "1차 검색에서 바로 찾았습니다.")
-                record.updateStep(LyricsFetchStage.PREPARING_AUDIO, LyricsStepStatus.SKIPPED, "가져온 싱크 정보를 그대로 사용합니다.")
-                record.updateStep(LyricsFetchStage.ALIGNING_TIMELINE, LyricsStepStatus.SKIPPED, "가져온 싱크 정보를 그대로 사용합니다.")
-                record.source = LyricsFetchSource.LRCLIB
-                finalizeSuccess(record, pass1.syncedLyrics)
-                return
+                if (pass1 != null && !pass1.syncedLyrics.isNullOrBlank() && !pass1.durationMismatched) {
+                    val matchedName = listOfNotNull(pass1.record.artistName, pass1.record.trackName).joinToString(" - ")
+                    record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.DONE, "싱크가 포함된 가사를 찾았습니다 ($matchedName).")
+                    record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.SKIPPED, "1차 검색에서 바로 찾았습니다.")
+                    record.updateStep(LyricsFetchStage.PREPARING_AUDIO, LyricsStepStatus.SKIPPED, "가져온 싱크 정보를 그대로 사용합니다.")
+                    record.updateStep(LyricsFetchStage.ALIGNING_TIMELINE, LyricsStepStatus.SKIPPED, "가져온 싱크 정보를 그대로 사용합니다.")
+                    record.source = LyricsFetchSource.LRCLIB
+                    record.previewLyrics = pass1.syncedLyrics
+                    record.resumeFromStage = LyricsFetchStage.SAVING
+                    finalizeSuccess(record, pass1.syncedLyrics)
+                    return
+                }
+
+                record.verifiedPlainLyrics = pass1?.plainLyrics
+                record.resolvedSource = if (pass1?.plainLyrics != null) LyricsFetchSource.LRCLIB else null
+
+                if (pass1?.plainLyrics != null) {
+                    val reason = if (pass1.durationMismatched) "곡 길이가 달라 싱크 재조정이 필요합니다" else "싱크 없는 일반 가사를 찾았습니다"
+                    record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.DONE, "$reason — 원문 가사를 확보했습니다.")
+                    record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.SKIPPED, "원문 가사를 이미 확보했습니다.")
+                    record.resumeFromStage = LyricsFetchStage.PREPARING_AUDIO
+                } else {
+                    record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.DONE, "1차 검색에서 일치하는 가사를 찾지 못했습니다.")
+                    record.resumeFromStage = LyricsFetchStage.NORMALIZING_QUERY
+                }
             }
 
-            var verifiedPlainLyrics: String? = pass1?.plainLyrics
-            var resolvedSource: LyricsFetchSource? = if (verifiedPlainLyrics != null) LyricsFetchSource.LRCLIB else null
-
-            if (verifiedPlainLyrics != null) {
-                val reason = if (pass1?.durationMismatched == true) "곡 길이가 달라 싱크 재조정이 필요합니다" else "싱크 없는 일반 가사를 찾았습니다"
-                record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.DONE, "$reason — 원문 가사를 확보했습니다.")
-                record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.SKIPPED, "원문 가사를 이미 확보했습니다.")
-            } else {
-                record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.DONE, "1차 검색에서 일치하는 가사를 찾지 못했습니다.")
-
-                // Pass 2: Gemini query normalization -> LRCLIB re-lookup
+            // Pass 2: Gemini query normalization -> LRCLIB re-lookup
+            if (startStageIndex <= stageOrderIndex(LyricsFetchStage.NORMALIZING_QUERY) && record.verifiedPlainLyrics == null) {
+                record.resumeFromStage = LyricsFetchStage.NORMALIZING_QUERY
                 record.status = LyricsFetchStage.NORMALIZING_QUERY
                 record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.ACTIVE, "원어 및 영문 표기 후보를 추론하고 있습니다.")
 
@@ -346,13 +445,15 @@ class LyricsAutoFetchService(
                     record.updateStep(LyricsFetchStage.PREPARING_AUDIO, LyricsStepStatus.SKIPPED, "가져온 싱크 정보를 그대로 사용합니다.")
                     record.updateStep(LyricsFetchStage.ALIGNING_TIMELINE, LyricsStepStatus.SKIPPED, "가져온 싱크 정보를 그대로 사용합니다.")
                     record.source = LyricsFetchSource.LRCLIB_AI_NORMALIZED
+                    record.previewLyrics = pass2.syncedLyrics
+                    record.resumeFromStage = LyricsFetchStage.SAVING
                     finalizeSuccess(record, pass2.syncedLyrics)
                     return
                 }
 
                 if (pass2?.plainLyrics != null) {
-                    verifiedPlainLyrics = pass2.plainLyrics
-                    resolvedSource = LyricsFetchSource.LRCLIB_AI_NORMALIZED
+                    record.verifiedPlainLyrics = pass2.plainLyrics
+                    record.resolvedSource = LyricsFetchSource.LRCLIB_AI_NORMALIZED
                     record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.DONE, "표기 보정으로 원문 가사를 찾았습니다. 음원에 맞춰 싱크를 생성합니다.")
                 } else {
                     val triedLabels = aiQueries.take(2).joinToString(", ") {
@@ -365,17 +466,30 @@ class LyricsAutoFetchService(
                     }
                     record.updateStep(LyricsFetchStage.NORMALIZING_QUERY, LyricsStepStatus.DONE, detail)
                 }
+                record.resumeFromStage = LyricsFetchStage.PREPARING_AUDIO
             }
 
-            // Pass 3: Audio chunking + Gemini alignment / grounded transcription
-            if (!geminiLyricsClient.isConfigured()) {
-                failJob(record, LyricsFetchStage.PREPARING_AUDIO, "AI 가사 기능이 아직 설정되지 않아 음원 분석을 진행할 수 없습니다.")
-                return
+            // Pass 3 + Saving
+            if (startStageIndex <= stageOrderIndex(LyricsFetchStage.ALIGNING_TIMELINE)) {
+                if (!geminiLyricsClient.isConfigured()) {
+                    val missingStage = if (stageOrderIndex(record.resumeFromStage) <= stageOrderIndex(LyricsFetchStage.PREPARING_AUDIO)) {
+                        LyricsFetchStage.PREPARING_AUDIO
+                    } else {
+                        LyricsFetchStage.ALIGNING_TIMELINE
+                    }
+                    failJob(record, missingStage, "AI 가사 기능이 아직 설정되지 않아 음원 분석을 진행할 수 없습니다.")
+                    return
+                }
+
+                val finalLrc = runAudioPassWithConcurrencyGuard(record, cleanedQueries.first(), startStageIndex)
+                record.source = record.resolvedSource ?: LyricsFetchSource.AI_AUDIO
+                record.previewLyrics = finalLrc
+                record.resumeFromStage = LyricsFetchStage.SAVING
             }
 
-            val finalLrc = runAudioPassWithConcurrencyGuard(record, cleanedQueries.first(), verifiedPlainLyrics)
-            record.source = resolvedSource ?: LyricsFetchSource.AI_AUDIO
-            finalizeSuccess(record, finalLrc)
+            val lyricsToSave = record.previewLyrics
+                ?: throw IllegalStateException("저장할 가사 결과가 비어 있습니다.")
+            finalizeSuccess(record, lyricsToSave)
         } catch (e: Exception) {
             logger.error("Lyrics auto-fetch failed for job {} (track {}): {}", record.jobId, record.musicFileId, e.message, e)
             val failedStage = if (record.status == LyricsFetchStage.QUEUED) LyricsFetchStage.SEARCHING_DB else record.status
@@ -387,32 +501,64 @@ class LyricsAutoFetchService(
         }
     }
 
+    private fun stageOrderIndex(stage: LyricsFetchStage): Int = when (stage) {
+        LyricsFetchStage.QUEUED, LyricsFetchStage.SEARCHING_DB -> 0
+        LyricsFetchStage.NORMALIZING_QUERY -> 1
+        LyricsFetchStage.PREPARING_AUDIO -> 2
+        LyricsFetchStage.ALIGNING_TIMELINE -> 3
+        LyricsFetchStage.SAVING, LyricsFetchStage.COMPLETED, LyricsFetchStage.FAILED -> 4
+    }
+
+    private fun hasReusableAudioChunks(record: LyricsJobRecord): Boolean {
+        val source = record.audioSourceFile ?: return false
+        val chunks = record.preparedChunks?.chunks ?: return false
+        return source.exists() && chunks.isNotEmpty() && chunks.all { it.file.exists() }
+    }
+
     private fun runAudioPassWithConcurrencyGuard(
         record: LyricsJobRecord,
         primaryQuery: LyricsSearchQuery,
-        initialVerifiedPlain: String?
+        startStageIndex: Int
     ): String {
         audioConcurrencyLimiter.acquire()
-        val tempDir = Files.createTempDirectory("musichub-lyrics-").toFile()
         try {
-            record.status = LyricsFetchStage.PREPARING_AUDIO
-            record.updateStep(LyricsFetchStage.PREPARING_AUDIO, LyricsStepStatus.ACTIVE, "음원을 내려받아 분석용으로 준비하고 있습니다.")
+            val needPrepareAudio = startStageIndex <= stageOrderIndex(LyricsFetchStage.PREPARING_AUDIO) ||
+                !hasReusableAudioChunks(record)
 
-            val ext = record.fileName.substringAfterLast('.', "mp3")
-            val sourceFile = File(tempDir, "source.$ext")
-            storageService.getObject(record.storageKey).use { input ->
-                sourceFile.outputStream().use { out -> input.copyTo(out) }
+            if (needPrepareAudio) {
+                record.cleanupWorkDir()
+                val tempDir = Files.createTempDirectory("musichub-lyrics-").toFile()
+                record.audioWorkDir = tempDir
+                record.resumeFromStage = LyricsFetchStage.PREPARING_AUDIO
+                record.status = LyricsFetchStage.PREPARING_AUDIO
+                record.updateStep(LyricsFetchStage.PREPARING_AUDIO, LyricsStepStatus.ACTIVE, "음원을 내려받아 분석용으로 준비하고 있습니다.")
+
+                val ext = record.fileName.substringAfterLast('.', "mp3")
+                val sourceFile = File(tempDir, "source.$ext")
+                storageService.getObject(record.storageKey).use { input ->
+                    sourceFile.outputStream().use { out -> input.copyTo(out) }
+                }
+
+                val chunkResult = audioChunker.prepareChunks(sourceFile, tempDir)
+                record.audioSourceFile = sourceFile
+                record.preparedChunks = chunkResult
+                record.usingCompactRetryChunks = false
+                record.alignmentObservationsByChunk.clear()
+                record.transcriptionObservationsByChunk.clear()
+                record.updateStep(
+                    LyricsFetchStage.PREPARING_AUDIO,
+                    LyricsStepStatus.DONE,
+                    "음원 분석 준비 완료 (${chunkResult.totalDurationSec.toInt()}초)"
+                )
             }
 
-            val chunkResult = audioChunker.prepareChunks(sourceFile, tempDir)
-            record.updateStep(
-                LyricsFetchStage.PREPARING_AUDIO,
-                LyricsStepStatus.DONE,
-                "음원 분석 준비 완료 (${chunkResult.totalDurationSec.toInt()}초)"
-            )
+            val tempDir = record.audioWorkDir!!
+            val sourceFile = record.audioSourceFile!!
+            val chunkResult = record.preparedChunks!!
 
+            record.resumeFromStage = LyricsFetchStage.ALIGNING_TIMELINE
             record.status = LyricsFetchStage.ALIGNING_TIMELINE
-            var verifiedText = initialVerifiedPlain
+            var verifiedText = record.verifiedPlainLyrics
             if (verifiedText.isNullOrBlank()) {
                 record.updateStep(
                     LyricsFetchStage.ALIGNING_TIMELINE,
@@ -426,6 +572,9 @@ class LyricsAutoFetchService(
                         durationSec = chunkResult.totalDurationSec
                     )
                 } catch (e: Exception) {
+                    if (e.cause is org.springframework.web.client.RestClientResponseException) {
+                        throw e
+                    }
                     logger.warn("Grounded lyrics search failed, falling back to pure audio transcription: {}", e.message)
                     GeminiGroundedLyricsResult(found = false)
                 }
@@ -434,6 +583,7 @@ class LyricsAutoFetchService(
                 }
                 if (grounded.found && grounded.lines.isNotEmpty()) {
                     verifiedText = grounded.lines.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+                    record.verifiedPlainLyrics = verifiedText
                 }
             } else {
                 record.updateStep(
@@ -448,12 +598,10 @@ class LyricsAutoFetchService(
                 sourceFile = sourceFile,
                 tempDir = tempDir,
                 initialChunks = chunkResult,
-                verifiedPlainLyrics = verifiedText,
                 primaryQuery = primaryQuery
             )
         } finally {
             audioConcurrencyLimiter.release()
-            tempDir.deleteRecursively()
         }
     }
 
@@ -462,13 +610,13 @@ class LyricsAutoFetchService(
         sourceFile: File,
         tempDir: File,
         initialChunks: ChunkedAudioResult,
-        verifiedPlainLyrics: String?,
         primaryQuery: LyricsSearchQuery
     ): String {
+        val verifiedPlainLyrics = record.verifiedPlainLyrics
         return try {
-            runAlignmentAttempt(initialChunks, verifiedPlainLyrics, primaryQuery)
+            runAlignmentAttempt(record, initialChunks, verifiedPlainLyrics, primaryQuery)
         } catch (firstErr: LrcValidationException) {
-            if (maxValidationRetries < 1) {
+            if (maxValidationRetries < 1 || record.usingCompactRetryChunks) {
                 throw firstErr
             }
             logger.warn("First alignment validation failed for job {}: {}. Retrying once with 30s chunks.", record.jobId, firstErr.message)
@@ -484,13 +632,18 @@ class LyricsAutoFetchService(
                 chunkLengthSec = 30.0,
                 overlapSec = 3.0
             )
-            runAlignmentAttempt(retryChunks, verifiedPlainLyrics, primaryQuery)
+            record.preparedChunks = retryChunks
+            record.usingCompactRetryChunks = true
+            record.alignmentObservationsByChunk.clear()
+            record.transcriptionObservationsByChunk.clear()
+            runAlignmentAttempt(record, retryChunks, verifiedPlainLyrics, primaryQuery)
         }.also {
             record.updateStep(LyricsFetchStage.ALIGNING_TIMELINE, LyricsStepStatus.DONE, "가사 싱크 생성 및 검증을 완료했습니다.")
         }
     }
 
     private fun runAlignmentAttempt(
+        record: LyricsJobRecord,
         chunkResult: ChunkedAudioResult,
         verifiedPlainLyrics: String?,
         primaryQuery: LyricsSearchQuery
@@ -503,6 +656,12 @@ class LyricsAutoFetchService(
             val observations = mutableListOf<ChunkAlignmentObservation>()
 
             for (chunk in chunkResult.chunks) {
+                val cached = record.alignmentObservationsByChunk[chunk.index]
+                if (cached != null) {
+                    observations.addAll(cached)
+                    continue
+                }
+
                 val aligned = geminiLyricsClient.alignChunkWithLyrics(
                     chunkFile = chunk.file,
                     chunkDurationSec = chunk.durationSec,
@@ -510,17 +669,17 @@ class LyricsAutoFetchService(
                     totalDurationSec = chunkResult.totalDurationSec,
                     numberedLines = numbered
                 )
-                for (line in aligned.lines) {
-                    observations.add(
-                        ChunkAlignmentObservation(
-                            chunkIndex = chunk.index,
-                            chunkStartSec = chunk.startSec,
-                            chunkDurationSec = chunk.durationSec,
-                            lineIndex = line.lineIndex,
-                            localTimeSec = line.timeSec
-                        )
+                val chunkObs = aligned.lines.map { line ->
+                    ChunkAlignmentObservation(
+                        chunkIndex = chunk.index,
+                        chunkStartSec = chunk.startSec,
+                        chunkDurationSec = chunk.durationSec,
+                        lineIndex = line.lineIndex,
+                        localTimeSec = line.timeSec
                     )
                 }
+                record.alignmentObservationsByChunk[chunk.index] = chunkObs
+                observations.addAll(chunkObs)
             }
 
             return lrcPostProcessor.mergeAlignedChunks(
@@ -532,24 +691,33 @@ class LyricsAutoFetchService(
 
         val observations = mutableListOf<ChunkTranscriptionObservation>()
         for (chunk in chunkResult.chunks) {
+            val cached = record.transcriptionObservationsByChunk[chunk.index]
+            if (cached != null) {
+                observations.addAll(cached)
+                continue
+            }
+
             val transcribed = geminiLyricsClient.transcribeAndAlignChunk(
                 chunkFile = chunk.file,
                 chunkDurationSec = chunk.durationSec,
                 title = primaryQuery.title,
                 artist = primaryQuery.artist
             )
-            if (transcribed.instrumental) continue
-            for (line in transcribed.lines) {
-                observations.add(
-                    ChunkTranscriptionObservation(
-                        chunkIndex = chunk.index,
-                        chunkStartSec = chunk.startSec,
-                        chunkDurationSec = chunk.durationSec,
-                        localTimeSec = line.timeSec,
-                        text = line.text
-                    )
+            if (transcribed.instrumental) {
+                record.transcriptionObservationsByChunk[chunk.index] = emptyList()
+                continue
+            }
+            val chunkObs = transcribed.lines.map { line ->
+                ChunkTranscriptionObservation(
+                    chunkIndex = chunk.index,
+                    chunkStartSec = chunk.startSec,
+                    chunkDurationSec = chunk.durationSec,
+                    localTimeSec = line.timeSec,
+                    text = line.text
                 )
             }
+            record.transcriptionObservationsByChunk[chunk.index] = chunkObs
+            observations.addAll(chunkObs)
         }
         return lrcPostProcessor.mergeTranscribedChunks(
             observations = observations,
@@ -559,6 +727,7 @@ class LyricsAutoFetchService(
 
     private fun finalizeSuccess(record: LyricsJobRecord, lrcText: String) {
         record.status = LyricsFetchStage.SAVING
+        record.resumeFromStage = LyricsFetchStage.SAVING
         record.previewLyrics = lrcText
 
         val shouldAutoApply = record.applyStrategy == LyricsApplyStrategy.AUTO_IF_EMPTY && !record.hadExistingLyrics
@@ -574,6 +743,7 @@ class LyricsAutoFetchService(
         }
 
         record.status = LyricsFetchStage.COMPLETED
+        record.cleanupWorkDir()
     }
 
     private fun commitLyricsToTrack(userId: Long, musicFileId: Long, lyrics: String): MusicFileDto {
@@ -598,6 +768,7 @@ class LyricsAutoFetchService(
     }
 
     private fun failJob(record: LyricsJobRecord, stage: LyricsFetchStage, message: String) {
+        record.resumeFromStage = stage
         record.updateStep(stage, LyricsStepStatus.FAILED, message)
         record.errorMessage = message
         record.status = LyricsFetchStage.FAILED

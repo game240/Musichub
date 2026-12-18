@@ -280,4 +280,99 @@ class LyricsAutoFetchServiceTest {
             service.startAutoFetch(1L, 12L, LyricsAutoFetchRequest())
         }
     }
+
+    @Test
+    fun `retryJob resumes from failed stage and chunk without consuming quota even when exhausted`() {
+        val track1 = sampleTrack(id = 10L)
+        given(musicFileRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(track1))
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.isNull(), Mockito.eq(200_000L)))
+            .willReturn(
+                LrclibLookupResult(
+                    record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                    syncedLyrics = null,
+                    plainLyrics = "Line A\nLine B",
+                    durationMismatched = false
+                )
+            )
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(storageService.getObject(track1.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("retry-chunk-", ".mp3").apply { deleteOnExit() }
+        val twoChunks = ChunkedAudioResult(
+            totalDurationSec = 90.0,
+            chunks = listOf(
+                AudioChunk(0, dummyChunkFile, 0.0, 50.0),
+                AudioChunk(1, dummyChunkFile, 46.0, 44.0)
+            )
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(twoChunks)
+
+        // Chunk 0 succeeds; chunk 1 fails with 503; retry succeeds on chunk 1
+        given(
+            geminiLyricsClient.alignChunkWithLyrics(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                chunkStartSec = Mockito.anyDouble(),
+                totalDurationSec = Mockito.anyDouble(),
+                numberedLines = anyNonNull(emptyList())
+            )
+        )
+            .willReturn(GeminiChunkAlignmentResponse(lines = listOf(GeminiAlignedLine(0, 10.0))))
+            .willThrow(IllegalStateException("AI 서버에 일시적으로 요청이 몰려 처리하지 못했습니다 (503)."))
+            .willReturn(GeminiChunkAlignmentResponse(lines = listOf(GeminiAlignedLine(1, 14.0))))
+
+        given(musicFileService.getMusicFile(1L, 10L)).willReturn(track1)
+        val updatedTrack = sampleTrack(lyrics = "[by:Musichub AI]\n[00:10.00]Line A\n[01:00.00]Line B")
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(10L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        // Exhaust both quota slots (track1 uses #1, direct limiter acquire uses #2)
+        val initialJob = service.startAutoFetch(1L, 10L, LyricsAutoFetchRequest())
+        rateLimiterService.tryAcquireWithStatus(
+            key = "ratelimit:lyrics-autofetch:1",
+            maxRequests = 2L,
+            window = java.time.Duration.ofMinutes(10)
+        )
+        assertEquals(0L, service.getQuota(1L).remaining)
+
+        // Wait briefly for initial async job to hit FAILED at ALIGNING_TIMELINE
+        var polled = service.getJobStatus(1L, initialJob.jobId)
+        val deadline = System.currentTimeMillis() + 3000L
+        while (polled.status != LyricsFetchStage.FAILED && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            polled = service.getJobStatus(1L, initialJob.jobId)
+        }
+        assertEquals(LyricsFetchStage.FAILED, polled.status)
+
+        // Retry with 0 remaining quota: should NOT throw RateLimitExceededException and must keep remaining == 0
+        val retried = service.retryJob(1L, initialJob.jobId)
+        assertEquals(initialJob.jobId, retried.jobId)
+        assertEquals(0L, service.getQuota(1L).remaining)
+
+        val retryDeadline = System.currentTimeMillis() + 3000L
+        var finalRes = service.getJobStatus(1L, initialJob.jobId)
+        while (finalRes.status != LyricsFetchStage.COMPLETED && finalRes.status != LyricsFetchStage.FAILED && System.currentTimeMillis() < retryDeadline) {
+            Thread.sleep(20)
+            finalRes = service.getJobStatus(1L, initialJob.jobId)
+        }
+        assertEquals(LyricsFetchStage.COMPLETED, finalRes.status)
+        assertTrue(finalRes.previewLyrics!!.contains("[01:00.00]Line B"))
+
+        // LRCLIB and AudioChunker must only have been invoked once for track1 (resumed from ALIGNING_TIMELINE + chunk 1)
+        Mockito.verify(storageService, Mockito.times(1)).getObject(track1.storageKey)
+        Mockito.verify(geminiLyricsClient, Mockito.times(3)).alignChunkWithLyrics(
+            chunkFile = anyNonNull(dummyChunkFile),
+            chunkDurationSec = Mockito.anyDouble(),
+            chunkStartSec = Mockito.anyDouble(),
+            totalDurationSec = Mockito.anyDouble(),
+            numberedLines = anyNonNull(emptyList())
+        )
+
+        // Completed jobs cannot be retried again without a new startAutoFetch
+        assertThrows(IllegalStateException::class.java) {
+            service.retryJob(1L, initialJob.jobId)
+        }
+    }
 }

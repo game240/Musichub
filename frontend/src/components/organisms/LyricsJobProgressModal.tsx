@@ -6,11 +6,7 @@ import type { LyricsFetchSource, LyricsJobStepLog } from '../../types/lyrics';
 import { cn } from '../../utils/cn';
 import { formatSeconds } from '../../utils/formatTime';
 import { parseLyrics } from '../../utils/lrc';
-import {
-  formatCountdown,
-  LYRICS_QUOTA_QUERY_KEY,
-  useLyricsQuota,
-} from '../../utils/useLyricsQuota';
+import { LYRICS_QUOTA_QUERY_KEY, useLyricsQuota } from '../../utils/useLyricsQuota';
 import { Badge } from '../atoms/Badge';
 import { Button } from '../atoms/Button';
 import { Spinner } from '../atoms/Spinner';
@@ -251,17 +247,9 @@ export const LyricsJobProgressModal: React.FC = () => {
 
           <div className="flex items-center justify-end gap-2">
             {isFailed && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handleRetry}
-                disabled={isExhausted}
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={handleRetry}>
                 <RotateCcw className="w-3.5 h-3.5" />
-                {isExhausted && quota
-                  ? `제한됨 (0/${quota.limit}, ${formatCountdown(remainingSeconds)})`
-                  : '다시 시도'}
+                다시 시도
               </Button>
             )}
 

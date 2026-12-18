@@ -45,4 +45,11 @@ export const lyricsApi = {
     );
     return response.data;
   },
+
+  async retryJob(jobId: string): Promise<LyricsFetchJobResponse> {
+    const response = await apiClient.post<LyricsFetchJobResponse>(
+      `/music-files/lyrics-jobs/${jobId}/retry`,
+    );
+    return response.data;
+  },
 };

@@ -59,4 +59,12 @@ class LyricsAutoFetchController(
     ): ResponseEntity<LyricsFetchJobResponse> {
         return ResponseEntity.ok(lyricsAutoFetchService.applyJobResult(user.id, jobId))
     }
+
+    @PostMapping("/lyrics-jobs/{jobId}/retry")
+    fun retryJob(
+        @AuthenticationPrincipal user: UserPrincipal,
+        @PathVariable jobId: String
+    ): ResponseEntity<LyricsFetchJobResponse> {
+        return ResponseEntity.accepted().body(lyricsAutoFetchService.retryJob(user.id, jobId))
+    }
 }
