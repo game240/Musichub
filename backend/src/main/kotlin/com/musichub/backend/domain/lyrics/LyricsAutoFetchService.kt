@@ -117,10 +117,13 @@ internal class LyricsJobRecord(
     @Volatile var cleanedQueries: List<LyricsSearchQuery>? = null,
     @Volatile var verifiedPlainLyrics: String? = null,
     @Volatile var resolvedSource: LyricsFetchSource? = null,
+    @Volatile var effectiveQuery: LyricsSearchQuery? = null,
+    @Volatile var audioSongIdentified: Boolean = false,
     @Volatile var audioWorkDir: File? = null,
     @Volatile var audioSourceFile: File? = null,
     @Volatile var preparedChunks: ChunkedAudioResult? = null,
     @Volatile var usingCompactRetryChunks: Boolean = false,
+    val triedQueryKeys: MutableSet<String> = ConcurrentHashMap.newKeySet(),
     val alignmentObservationsByChunk: ConcurrentHashMap<Int, List<ChunkAlignmentObservation>> = ConcurrentHashMap(),
     val transcriptionObservationsByChunk: ConcurrentHashMap<Int, List<ChunkTranscriptionObservation>> = ConcurrentHashMap(),
     val steps: MutableList<LyricsJobStepLog> = mutableListOf(
@@ -385,6 +388,7 @@ class LyricsAutoFetchService(
                 record.resumeFromStage = LyricsFetchStage.SEARCHING_DB
                 record.status = LyricsFetchStage.SEARCHING_DB
                 record.updateStep(LyricsFetchStage.SEARCHING_DB, LyricsStepStatus.ACTIVE, "등록된 곡 정보로 싱크 가사를 찾고 있습니다.")
+                recordTriedQueries(record, cleanedQueries)
                 val pass1 = lrclibClient.findBestMatch(cleanedQueries, record.album, record.durationMs)
 
                 if (pass1 != null && !pass1.syncedLyrics.isNullOrBlank() && !pass1.durationMismatched) {
@@ -434,6 +438,7 @@ class LyricsAutoFetchService(
                 }
 
                 val pass2 = if (aiQueries.isNotEmpty()) {
+                    recordTriedQueries(record, aiQueries)
                     lrclibClient.findBestMatch(aiQueries, record.album, record.durationMs)
                 } else {
                     null
@@ -558,33 +563,78 @@ class LyricsAutoFetchService(
 
             record.resumeFromStage = LyricsFetchStage.ALIGNING_TIMELINE
             record.status = LyricsFetchStage.ALIGNING_TIMELINE
-            var verifiedText = record.verifiedPlainLyrics
-            if (verifiedText.isNullOrBlank()) {
+            val effectiveQuery = record.effectiveQuery ?: primaryQuery
+            var resolvedQuery = effectiveQuery
+
+            if (record.verifiedPlainLyrics.isNullOrBlank() && !record.audioSongIdentified) {
                 record.updateStep(
                     LyricsFetchStage.ALIGNING_TIMELINE,
                     LyricsStepStatus.ACTIVE,
-                    "웹에서 원문 가사를 확인한 뒤 음원에 맞춰 싱크를 맞추고 있습니다."
+                    "음원에서 곡 정보와 원문 가사를 파악하고 있습니다."
                 )
-                val grounded = try {
-                    geminiLyricsClient.searchLyricsTextWithGrounding(
-                        title = primaryQuery.title,
-                        artist = primaryQuery.artist,
+                val probeChunk = if (chunkResult.chunks.size > 1) chunkResult.chunks[1] else chunkResult.chunks.first()
+                val identified = try {
+                    geminiLyricsClient.identifySongAndSearchLyricsWithAudio(
+                        chunkFile = probeChunk.file,
+                        hintTitle = effectiveQuery.title,
+                        hintArtist = effectiveQuery.artist,
                         durationSec = chunkResult.totalDurationSec
                     )
                 } catch (e: Exception) {
                     if (e.cause is org.springframework.web.client.RestClientResponseException) {
                         throw e
                     }
-                    logger.warn("Grounded lyrics search failed, falling back to pure audio transcription: {}", e.message)
-                    GeminiGroundedLyricsResult(found = false)
+                    logger.warn("Audio song identification failed, falling back to pure audio transcription: {}", e.message)
+                    GeminiAudioSongIdentificationResult(found = false)
                 }
-                if (grounded.instrumental) {
+
+                if (identified.instrumental) {
                     throw LrcValidationException("가사가 없는 연주곡으로 판별되었습니다.")
                 }
-                if (grounded.found && grounded.lines.isNotEmpty()) {
-                    verifiedText = grounded.lines.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
-                    record.verifiedPlainLyrics = verifiedText
+
+                val discoveredQueries = buildIdentifiedQueries(identified)
+                if (discoveredQueries.isNotEmpty()) {
+                    resolvedQuery = discoveredQueries.first()
+                    record.effectiveQuery = resolvedQuery
+
+                    val novelQueries = discoveredQueries.filterNot { record.triedQueryKeys.contains(queryKey(it)) }
+                    if (novelQueries.isNotEmpty()) {
+                        recordTriedQueries(record, novelQueries)
+                        val displaySong = listOfNotNull(resolvedQuery.artist, resolvedQuery.title).joinToString(" - ")
+                        record.updateStep(
+                            LyricsFetchStage.ALIGNING_TIMELINE,
+                            LyricsStepStatus.ACTIVE,
+                            "음원에서 파악한 곡 정보($displaySong)로 가사 DB를 다시 검색하고 있습니다."
+                        )
+                        val pass25 = lrclibClient.findBestMatch(novelQueries, null, record.durationMs)
+                        if (pass25 != null && !pass25.syncedLyrics.isNullOrBlank() && !pass25.durationMismatched) {
+                            val matchedName = listOfNotNull(pass25.record.artistName, pass25.record.trackName).joinToString(" - ")
+                            record.resolvedSource = LyricsFetchSource.LRCLIB_AI_NORMALIZED
+                            record.audioSongIdentified = true
+                            record.updateStep(
+                                LyricsFetchStage.ALIGNING_TIMELINE,
+                                LyricsStepStatus.DONE,
+                                "음원으로 파악한 곡 정보($matchedName)로 싱크 가사를 찾았습니다."
+                            )
+                            return pass25.syncedLyrics
+                        }
+                        if (pass25?.plainLyrics != null) {
+                            record.verifiedPlainLyrics = pass25.plainLyrics
+                            record.resolvedSource = LyricsFetchSource.LRCLIB_AI_NORMALIZED
+                            val matchedName = listOfNotNull(pass25.record.artistName, pass25.record.trackName).joinToString(" - ")
+                            record.updateStep(
+                                LyricsFetchStage.ALIGNING_TIMELINE,
+                                LyricsStepStatus.ACTIVE,
+                                "음원으로 파악한 곡 정보($matchedName)의 원문 가사로 싱크를 맞추고 있습니다."
+                            )
+                        }
+                    }
                 }
+
+                if (record.verifiedPlainLyrics.isNullOrBlank() && identified.found && identified.lines.isNotEmpty()) {
+                    record.verifiedPlainLyrics = identified.lines.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+                }
+                record.audioSongIdentified = true
             } else {
                 record.updateStep(
                     LyricsFetchStage.ALIGNING_TIMELINE,
@@ -598,11 +648,40 @@ class LyricsAutoFetchService(
                 sourceFile = sourceFile,
                 tempDir = tempDir,
                 initialChunks = chunkResult,
-                primaryQuery = primaryQuery
+                primaryQuery = resolvedQuery
             )
         } finally {
             audioConcurrencyLimiter.release()
         }
+    }
+
+    private fun queryKey(query: LyricsSearchQuery): String =
+        "${query.artist?.trim()?.lowercase() ?: ""}|${query.title.trim().lowercase()}"
+
+    private fun recordTriedQueries(record: LyricsJobRecord, queries: List<LyricsSearchQuery>) {
+        queries.forEach { record.triedQueryKeys.add(queryKey(it)) }
+    }
+
+    private fun buildIdentifiedQueries(identified: GeminiAudioSongIdentificationResult): List<LyricsSearchQuery> {
+        val raw = mutableListOf<LyricsSearchQuery>()
+        for (candidate in identified.searchCandidates) {
+            val cleanTitle = candidate.title.trim()
+            if (cleanTitle.isNotEmpty()) {
+                raw.add(
+                    LyricsSearchQuery(
+                        artist = candidate.artist?.trim()?.takeIf { it.isNotEmpty() },
+                        title = cleanTitle
+                    )
+                )
+            }
+        }
+        val cleanTitle = identified.title?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanArtist = identified.artist?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanTitle != null) {
+            raw.add(LyricsSearchQuery(artist = cleanArtist, title = cleanTitle))
+            raw.addAll(lyricsQueryCleaner.buildCandidates(cleanTitle, cleanArtist, ""))
+        }
+        return raw.distinctBy { queryKey(it) }
     }
 
     private fun alignOrTranscribeWithSingleRetry(

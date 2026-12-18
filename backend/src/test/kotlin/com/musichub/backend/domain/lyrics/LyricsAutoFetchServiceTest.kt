@@ -375,4 +375,187 @@ class LyricsAutoFetchServiceTest {
             service.retryJob(1L, initialJob.jobId)
         }
     }
+
+    @Test
+    fun `Pass 2_5 identifies song from audio chunk and returns synced LRCLIB lyrics without full alignment`() {
+        val track = MusicFile(
+            id = 20L,
+            user = dummyUser,
+            storageKey = "users/1/audio/unknown_01.mp3",
+            fileName = "unknown_01.mp3",
+            fileSize = 1024L,
+            title = null,
+            artist = null,
+            durationMs = 200_000L,
+            lyrics = null
+        )
+        val syncedLrc = "[00:12.00]Discovered lyric line"
+
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(geminiLyricsClient.normalizeSearchQueries(Mockito.anyString(), Mockito.isNull()))
+            .willReturn(emptyList())
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("identify-chunk-", ".mp3").apply { deleteOnExit() }
+        val twoChunks = ChunkedAudioResult(
+            totalDurationSec = 90.0,
+            chunks = listOf(
+                AudioChunk(0, dummyChunkFile, 0.0, 50.0),
+                AudioChunk(1, dummyChunkFile, 46.0, 44.0)
+            )
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(twoChunks)
+
+        // Pass 1 misses for unknown_01; Pass 2.5 hits for newly discovered ZUTOMAYO - Seigi
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.any(), Mockito.eq(200_000L)))
+            .willAnswer { invocation ->
+                @Suppress("UNCHECKED_CAST")
+                val queries = invocation.getArgument<List<LyricsSearchQuery>>(0)
+                if (queries.any { it.title == "Seigi" && it.artist == "ZUTOMAYO" }) {
+                    LrclibLookupResult(
+                        record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                        syncedLyrics = syncedLrc,
+                        plainLyrics = "Discovered lyric line",
+                        durationMismatched = false
+                    )
+                } else {
+                    null
+                }
+            }
+
+        given(
+            geminiLyricsClient.identifySongAndSearchLyricsWithAudio(
+                chunkFile = anyNonNull(dummyChunkFile),
+                hintTitle = Mockito.anyString(),
+                hintArtist = Mockito.isNull(),
+                durationSec = Mockito.anyDouble()
+            )
+        ).willReturn(
+            GeminiAudioSongIdentificationResult(
+                identified = true,
+                title = "Seigi",
+                artist = "ZUTOMAYO",
+                searchCandidates = listOf(GeminiQueryCandidate(artist = "ZUTOMAYO", title = "Seigi")),
+                found = false
+            )
+        )
+
+        given(musicFileService.getMusicFile(1L, 20L)).willReturn(track)
+        val updatedTrack = sampleTrack(id = 20L, lyrics = syncedLrc)
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(20L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        val record = LyricsJobRecord(
+            jobId = "job-identify-1",
+            userId = 1L,
+            musicFileId = 20L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = null,
+            initialArtist = null,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertEquals(LyricsFetchSource.LRCLIB_AI_NORMALIZED, res.source)
+        assertEquals(syncedLrc, res.previewLyrics)
+        assertTrue(res.autoApplied)
+
+        Mockito.verify(geminiLyricsClient, Mockito.never()).alignChunkWithLyrics(
+            chunkFile = anyNonNull(dummyChunkFile),
+            chunkDurationSec = Mockito.anyDouble(),
+            chunkStartSec = Mockito.anyDouble(),
+            totalDurationSec = Mockito.anyDouble(),
+            numberedLines = anyNonNull(emptyList())
+        )
+        Mockito.verify(geminiLyricsClient, Mockito.never()).transcribeAndAlignChunk(
+            chunkFile = anyNonNull(dummyChunkFile),
+            chunkDurationSec = Mockito.anyDouble(),
+            title = Mockito.anyString(),
+            artist = Mockito.any()
+        )
+    }
+
+    @Test
+    fun `Pass 2_5 skips redundant LRCLIB lookup when identified query already tried`() {
+        val track = sampleTrack(lyrics = null)
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.any(), Mockito.eq(200_000L)))
+            .willReturn(null)
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(geminiLyricsClient.normalizeSearchQueries(Mockito.anyString(), Mockito.any()))
+            .willReturn(emptyList())
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("dup-guard-chunk-", ".mp3").apply { deleteOnExit() }
+        val oneChunk = ChunkedAudioResult(
+            totalDurationSec = 45.0,
+            chunks = listOf(AudioChunk(0, dummyChunkFile, 0.0, 45.0))
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(oneChunk)
+
+        given(
+            geminiLyricsClient.identifySongAndSearchLyricsWithAudio(
+                chunkFile = anyNonNull(dummyChunkFile),
+                hintTitle = Mockito.anyString(),
+                hintArtist = Mockito.any(),
+                durationSec = Mockito.anyDouble()
+            )
+        ).willReturn(
+            GeminiAudioSongIdentificationResult(
+                identified = true,
+                title = "Seigi",
+                artist = "ZUTOMAYO",
+                searchCandidates = listOf(GeminiQueryCandidate(artist = "ZUTOMAYO", title = "Seigi")),
+                found = true,
+                lines = listOf("Line A")
+            )
+        )
+        given(
+            geminiLyricsClient.alignChunkWithLyrics(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                chunkStartSec = Mockito.anyDouble(),
+                totalDurationSec = Mockito.anyDouble(),
+                numberedLines = anyNonNull(emptyList())
+            )
+        ).willReturn(GeminiChunkAlignmentResponse(lines = listOf(GeminiAlignedLine(0, 8.0))))
+
+        given(musicFileService.getMusicFile(1L, 10L)).willReturn(track)
+        val updatedTrack = sampleTrack(lyrics = "[by:Musichub AI]\n[00:08.00]Line A")
+        given(musicFileService.updateMetadata(Mockito.eq(1L), Mockito.eq(10L), anyNonNull(UpdateMusicMetadataRequest())))
+            .willReturn(updatedTrack)
+        given(musicFileService.toDto(updatedTrack)).willReturn(MusicFileDto.from(updatedTrack))
+
+        val record = LyricsJobRecord(
+            jobId = "job-dup-guard",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.AUTO_IF_EMPTY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertEquals(LyricsFetchSource.AI_AUDIO, res.source)
+
+        // Only Pass 1 invoked findBestMatch (Pass 2 had empty candidates, Pass 2.5 skipped duplicate query)
+        Mockito.verify(lrclibClient, Mockito.times(1)).findBestMatch(anyNonNull(emptyList()), Mockito.any(), Mockito.eq(200_000L))
+    }
 }

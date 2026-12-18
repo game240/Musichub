@@ -31,6 +31,17 @@ data class GeminiGroundedLyricsResult(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
+data class GeminiAudioSongIdentificationResult(
+    val identified: Boolean = false,
+    val title: String? = null,
+    val artist: String? = null,
+    val searchCandidates: List<GeminiQueryCandidate> = emptyList(),
+    val instrumental: Boolean = false,
+    val found: Boolean = false,
+    val lines: List<String> = emptyList()
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class GeminiChunkAlignmentResponse(
     val lines: List<GeminiAlignedLine> = emptyList()
 )
@@ -166,6 +177,61 @@ class GeminiLyricsClient(
         } catch (e: Exception) {
             logger.debug("Grounded lyrics JSON parse fallback failed: {}", e.message)
             GeminiGroundedLyricsResult(found = false)
+        }
+    }
+
+    fun identifySongAndSearchLyricsWithAudio(
+        chunkFile: File,
+        hintTitle: String?,
+        hintArtist: String?,
+        durationSec: Double?
+    ): GeminiAudioSongIdentificationResult {
+        ensureConfigured()
+        val encodedAudio = Base64.getEncoder().encodeToString(chunkFile.readBytes())
+        val prompt = buildString {
+            appendLine("Listen to this audio clip and use web search to identify the real song and verify its original lyrics.")
+            appendLine("Existing metadata hints (may be missing, filenames, or wrong): artist=${hintArtist ?: "(unknown)"}, title=${hintTitle ?: "(unknown)"}")
+            if (durationSec != null) {
+                appendLine("Approximate total duration: ${durationSec.toInt()} seconds")
+            }
+            appendLine()
+            appendLine("Rules:")
+            appendLine("1. Listen to the sung lyrics and melody in the clip, then search the web to identify the canonical song title and artist.")
+            appendLine("2. Return ONLY a strict JSON object with keys: identified (boolean), title (string or null), artist (string or null), searchCandidates (array of {artist, title}), instrumental (boolean), found (boolean), lines (array of strings).")
+            appendLine("3. In 'searchCandidates', provide 1 to 3 canonical artist/title aliases (original script, romanized, or English) suitable for querying a lyrics database.")
+            appendLine("4. If this track is purely instrumental with no vocals/lyrics, set instrumental=true, found=false, and lines=[].")
+            appendLine("5. If you can verify the complete original singable lyrics in exact playback order, set found=true and populate 'lines' (no section headers like [Chorus], no 'repeat' summaries); otherwise set found=false and lines=[].")
+        }
+
+        val body = mapOf(
+            "contents" to listOf(
+                mapOf(
+                    "role" to "user",
+                    "parts" to listOf(
+                        mapOf(
+                            "inlineData" to mapOf(
+                                "mimeType" to "audio/mpeg",
+                                "data" to encodedAudio
+                            )
+                        ),
+                        mapOf("text" to prompt)
+                    )
+                )
+            ),
+            "tools" to listOf(
+                mapOf("google_search" to emptyMap<String, Any>())
+            ),
+            "generationConfig" to mapOf(
+                "temperature" to 0.1
+            )
+        )
+
+        val responseText = callGenerateContent(audioModel, body)
+        return try {
+            parseJson(extractJsonBlock(responseText), GeminiAudioSongIdentificationResult::class.java)
+        } catch (e: Exception) {
+            logger.debug("Audio song identification JSON parse fallback failed: {}", e.message)
+            GeminiAudioSongIdentificationResult(found = false)
         }
     }
 
