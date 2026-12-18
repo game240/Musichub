@@ -465,7 +465,7 @@ class LyricsAutoFetchServiceTest {
         service.executeJob(record)
         val res = record.toResponse()
         assertEquals(LyricsFetchStage.COMPLETED, res.status)
-        assertEquals(LyricsFetchSource.LRCLIB_AI_NORMALIZED, res.source)
+        assertEquals(LyricsFetchSource.LRCLIB_AUDIO_IDENTIFIED, res.source)
         assertEquals(syncedLrc, res.previewLyrics)
         assertTrue(res.autoApplied)
 
@@ -762,5 +762,170 @@ class LyricsAutoFetchServiceTest {
             title = Mockito.anyString(),
             artist = Mockito.any()
         )
+    }
+
+    @Test
+    fun `AI_AUDIO_ONLY strategy skips all DB lookups and runs direct audio transcription`() {
+        val track = sampleTrack(lyrics = null)
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("ai-only-chunk-", ".mp3").apply { deleteOnExit() }
+        val oneChunk = ChunkedAudioResult(
+            totalDurationSec = 45.0,
+            chunks = listOf(AudioChunk(0, dummyChunkFile, 0.0, 45.0))
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(oneChunk)
+        given(
+            geminiLyricsClient.transcribeAndAlignChunk(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                title = Mockito.anyString(),
+                artist = Mockito.any()
+            )
+        ).willReturn(
+            GeminiChunkTranscriptionResponse(
+                instrumental = false,
+                lines = listOf(
+                    GeminiTranscribedLine(4.0, "Direct AI line 1"),
+                    GeminiTranscribedLine(12.0, "Direct AI line 2")
+                )
+            )
+        )
+
+        val record = LyricsJobRecord(
+            jobId = "job-ai-only",
+            userId = 1L,
+            musicFileId = 10L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = track.title,
+            initialArtist = track.artist,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.PREVIEW_ONLY,
+            strategy = LyricsFetchStrategy.AI_AUDIO_ONLY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertEquals(LyricsFetchStrategy.AI_AUDIO_ONLY, res.strategy)
+        assertEquals(LyricsFetchSource.AI_AUDIO, res.source)
+        assertFalse(res.autoApplied)
+        assertFalse(res.hadExistingLyrics)
+        assertTrue(res.previewLyrics!!.contains("[00:04.00]Direct AI line 1"))
+        assertEquals(
+            LyricsStepStatus.SKIPPED,
+            res.steps.first { it.stage == LyricsFetchStage.SEARCHING_DB }.status
+        )
+        assertEquals(
+            LyricsStepStatus.SKIPPED,
+            res.steps.first { it.stage == LyricsFetchStage.NORMALIZING_QUERY }.status
+        )
+
+        Mockito.verify(lrclibClient, Mockito.never()).findBestMatch(anyNonNull(emptyList()), Mockito.any(), Mockito.any())
+        Mockito.verify(geminiLyricsClient, Mockito.never()).normalizeSearchQueries(Mockito.anyString(), Mockito.any())
+        Mockito.verify(geminiLyricsClient, Mockito.never()).identifySongAndSearchLyricsWithAudio(
+            chunkFile = anyNonNull(dummyChunkFile),
+            hintTitle = Mockito.any(),
+            hintArtist = Mockito.any(),
+            durationSec = Mockito.any()
+        )
+    }
+
+    @Test
+    fun `Pass 2_5 plain lyrics DB match records LRCLIB_AUDIO_IDENTIFIED after alignment`() {
+        val track = MusicFile(
+            id = 21L,
+            user = dummyUser,
+            storageKey = "users/1/audio/unknown_02.mp3",
+            fileName = "unknown_02.mp3",
+            fileSize = 1024L,
+            title = null,
+            artist = null,
+            durationMs = 200_000L,
+            lyrics = null
+        )
+
+        given(geminiLyricsClient.isConfigured()).willReturn(true)
+        given(geminiLyricsClient.normalizeSearchQueries(Mockito.anyString(), Mockito.isNull()))
+            .willReturn(emptyList())
+        given(storageService.getObject(track.storageKey)).willReturn(ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val dummyChunkFile = File.createTempFile("identify-plain-chunk-", ".mp3").apply { deleteOnExit() }
+        val oneChunk = ChunkedAudioResult(
+            totalDurationSec = 45.0,
+            chunks = listOf(AudioChunk(0, dummyChunkFile, 0.0, 45.0))
+        )
+        given(audioChunker.prepareChunks(anyNonNull(dummyChunkFile), anyNonNull(dummyChunkFile.parentFile), Mockito.eq(50.0), Mockito.eq(4.0)))
+            .willReturn(oneChunk)
+
+        given(lrclibClient.findBestMatch(anyNonNull(emptyList()), Mockito.any(), Mockito.eq(200_000L)))
+            .willAnswer { invocation ->
+                @Suppress("UNCHECKED_CAST")
+                val queries = invocation.getArgument<List<LyricsSearchQuery>>(0)
+                if (queries.any { it.title == "Seigi" && it.artist == "ZUTOMAYO" }) {
+                    LrclibLookupResult(
+                        record = LrclibTrackRecord(trackName = "Seigi", artistName = "ZUTOMAYO"),
+                        syncedLyrics = null,
+                        plainLyrics = "Identified plain line",
+                        durationMismatched = false
+                    )
+                } else {
+                    null
+                }
+            }
+
+        given(
+            geminiLyricsClient.identifySongAndSearchLyricsWithAudio(
+                chunkFile = anyNonNull(dummyChunkFile),
+                hintTitle = Mockito.anyString(),
+                hintArtist = Mockito.isNull(),
+                durationSec = Mockito.anyDouble()
+            )
+        ).willReturn(
+            GeminiAudioSongIdentificationResult(
+                identified = true,
+                title = "Seigi",
+                artist = "ZUTOMAYO",
+                searchCandidates = listOf(GeminiQueryCandidate(artist = "ZUTOMAYO", title = "Seigi")),
+                found = false
+            )
+        )
+        given(
+            geminiLyricsClient.alignChunkWithLyrics(
+                chunkFile = anyNonNull(dummyChunkFile),
+                chunkDurationSec = Mockito.anyDouble(),
+                chunkStartSec = Mockito.anyDouble(),
+                totalDurationSec = Mockito.anyDouble(),
+                numberedLines = anyNonNull(emptyList())
+            )
+        ).willReturn(GeminiChunkAlignmentResponse(lines = listOf(GeminiAlignedLine(0, 7.0))))
+
+        val record = LyricsJobRecord(
+            jobId = "job-identify-plain",
+            userId = 1L,
+            musicFileId = 21L,
+            storageKey = track.storageKey,
+            fileName = track.fileName,
+            initialTitle = null,
+            initialArtist = null,
+            album = null,
+            durationMs = 200_000L,
+            hadExistingLyrics = false,
+            mode = LyricsFetchMode.ORIGINAL,
+            applyStrategy = LyricsApplyStrategy.PREVIEW_ONLY
+        )
+
+        service.executeJob(record)
+        val res = record.toResponse()
+        assertEquals(LyricsFetchStage.COMPLETED, res.status)
+        assertEquals(LyricsFetchSource.LRCLIB_AUDIO_IDENTIFIED, res.source)
+        assertFalse(res.autoApplied)
+        assertTrue(res.previewLyrics!!.contains("[00:07.00]Identified plain line"))
     }
 }

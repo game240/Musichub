@@ -2,6 +2,8 @@ import type { MusicFileDto } from './music';
 
 export type LyricsFetchMode = 'ORIGINAL';
 
+export type LyricsFetchStrategy = 'AUTO' | 'AI_AUDIO_ONLY';
+
 export type LyricsApplyStrategy = 'AUTO_IF_EMPTY' | 'PREVIEW_ONLY';
 
 export type LyricsFetchStage =
@@ -14,7 +16,8 @@ export type LyricsFetchStage =
   | 'COMPLETED'
   | 'FAILED';
 
-export type LyricsFetchSource = 'LRCLIB' | 'LRCLIB_AI_NORMALIZED' | 'AI_AUDIO';
+export type LyricsFetchSource =
+  'LRCLIB' | 'LRCLIB_AI_NORMALIZED' | 'LRCLIB_AUDIO_IDENTIFIED' | 'AI_AUDIO';
 
 export type LyricsStepStatus = 'PENDING' | 'ACTIVE' | 'DONE' | 'SKIPPED' | 'FAILED';
 
@@ -37,14 +40,17 @@ export interface LyricsAutoFetchRequest {
   artist?: string;
   mode?: LyricsFetchMode;
   applyStrategy?: LyricsApplyStrategy;
+  strategy?: LyricsFetchStrategy;
 }
 
 export interface LyricsFetchJobResponse {
   jobId: string;
   musicFileId: number;
   mode: LyricsFetchMode;
+  strategy?: LyricsFetchStrategy;
   status: LyricsFetchStage;
   source?: LyricsFetchSource | null;
+  hadExistingLyrics?: boolean;
   autoApplied: boolean;
   previewLyrics?: string | null;
   steps: LyricsJobStepLog[];

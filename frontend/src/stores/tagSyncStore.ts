@@ -14,6 +14,7 @@ import type {
   LyricsFetchJobResponse,
   LyricsFetchSource,
   LyricsFetchStage,
+  LyricsFetchStrategy,
   LyricsJobStepLog,
 } from '../types/lyrics';
 import { useAuthStore } from './authStore';
@@ -33,6 +34,8 @@ export interface TagSyncTask {
   lyricsStage?: LyricsFetchStage;
   lyricsSteps?: LyricsJobStepLog[];
   lyricsSource?: LyricsFetchSource | null;
+  lyricsStrategy?: LyricsFetchStrategy;
+  hadExistingLyrics?: boolean;
   autoApplied?: boolean;
   previewLyrics?: string | null;
   lyricsRequest?: LyricsAutoFetchRequest;
@@ -309,6 +312,8 @@ const setupLyricsPolling = (
                   lyricsStage: 'COMPLETED',
                   lyricsSteps: result.steps,
                   lyricsSource: result.source,
+                  lyricsStrategy: result.strategy ?? t.lyricsStrategy,
+                  hadExistingLyrics: result.hadExistingLyrics ?? t.hadExistingLyrics,
                   autoApplied: result.autoApplied,
                   previewLyrics: result.previewLyrics,
                 }
@@ -328,6 +333,8 @@ const setupLyricsPolling = (
                   lyricsStage: 'FAILED',
                   lyricsSteps: result.steps,
                   lyricsSource: result.source,
+                  lyricsStrategy: result.strategy ?? t.lyricsStrategy,
+                  hadExistingLyrics: result.hadExistingLyrics ?? t.hadExistingLyrics,
                   errorMessage: result.errorMessage || '가사를 가져오지 못했습니다.',
                 }
               : t,
@@ -342,6 +349,8 @@ const setupLyricsPolling = (
                   lyricsStage: result.status,
                   lyricsSteps: result.steps,
                   lyricsSource: result.source,
+                  lyricsStrategy: result.strategy ?? t.lyricsStrategy,
+                  hadExistingLyrics: result.hadExistingLyrics ?? t.hadExistingLyrics,
                 }
               : t,
           ),
@@ -461,6 +470,8 @@ export const useTagSyncStore = create<TagSyncState>((set, get) => ({
       lyricsStage: job.status,
       lyricsSteps: job.steps,
       lyricsSource: job.source,
+      lyricsStrategy: job.strategy ?? request?.strategy,
+      hadExistingLyrics: job.hadExistingLyrics,
       autoApplied: job.autoApplied,
       previewLyrics: job.previewLyrics,
       lyricsRequest: request,

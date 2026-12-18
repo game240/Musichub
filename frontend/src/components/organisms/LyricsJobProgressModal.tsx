@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, Circle, Code2, RotateCcw } from 'lucide-react';
+import { AxiosError } from 'axios';
+import { AlertCircle, AudioLines, CheckCircle2, Circle, Code2, RotateCcw } from 'lucide-react';
+import { lyricsApi } from '../../api/lyricsApi';
 import { useTagSyncStore } from '../../stores/tagSyncStore';
 import type { LyricsFetchSource, LyricsJobStepLog } from '../../types/lyrics';
 import { cn } from '../../utils/cn';
@@ -19,6 +21,8 @@ const getSourceLabel = (source?: LyricsFetchSource | null): string | null => {
       return '가사 DB';
     case 'LRCLIB_AI_NORMALIZED':
       return '표기 보정 검색';
+    case 'LRCLIB_AUDIO_IDENTIFIED':
+      return '음원 식별 DB 검색';
     case 'AI_AUDIO':
       return 'AI 음원 분석';
     default:
@@ -42,6 +46,8 @@ const renderStepNode = (step: LyricsJobStepLog) => {
 export const LyricsJobProgressModal: React.FC = () => {
   const queryClient = useQueryClient();
   const activeLyricsModalJobId = useTagSyncStore((state) => state.activeLyricsModalJobId);
+  const startLyricsAutoFetchSync = useTagSyncStore((state) => state.startLyricsAutoFetchSync);
+  const openLyricsProgressModal = useTagSyncStore((state) => state.openLyricsProgressModal);
   const closeLyricsProgressModal = useTagSyncStore((state) => state.closeLyricsProgressModal);
   const applyLyricsJobResult = useTagSyncStore((state) => state.applyLyricsJobResult);
   const retrySync = useTagSyncStore((state) => state.retrySync);
@@ -49,8 +55,11 @@ export const LyricsJobProgressModal: React.FC = () => {
     state.tasks.find((t) => t.kind === 'lyrics-ai' && t.jobId === state.activeLyricsModalJobId),
   );
 
-  const { quota, remainingSeconds, isExhausted } = useLyricsQuota(Boolean(activeLyricsModalJobId));
+  const { quota, remainingSeconds, isExhausted, refetchQuota } = useLyricsQuota(
+    Boolean(activeLyricsModalJobId),
+  );
   const [isApplying, setIsApplying] = useState(false);
+  const [isRerunningAi, setIsRerunningAi] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [showRawLrc, setShowRawLrc] = useState(false);
 
@@ -96,6 +105,44 @@ export const LyricsJobProgressModal: React.FC = () => {
     setApplyError(null);
     await retrySync(task.id);
     void queryClient.invalidateQueries({ queryKey: LYRICS_QUOTA_QUERY_KEY });
+  };
+
+  const handleRerunAiOnly = async () => {
+    if (isExhausted || isRerunningAi || isApplying) {
+      return;
+    }
+    setApplyError(null);
+    setIsRerunningAi(true);
+    const request = {
+      title: task.lyricsRequest?.title ?? task.title,
+      artist: task.lyricsRequest?.artist,
+      mode: 'ORIGINAL' as const,
+      applyStrategy: 'PREVIEW_ONLY' as const,
+      strategy: 'AI_AUDIO_ONLY' as const,
+    };
+
+    try {
+      const job = await lyricsApi.startAutoFetch(task.trackId, request);
+      void queryClient.invalidateQueries({ queryKey: LYRICS_QUOTA_QUERY_KEY });
+      startLyricsAutoFetchSync({
+        job,
+        title: task.title,
+        request,
+      });
+      openLyricsProgressModal(job.jobId);
+    } catch (err: unknown) {
+      void refetchQuota();
+      if (err instanceof AxiosError) {
+        const apiMessage = (err.response?.data as { message?: string } | undefined)?.message;
+        setApplyError(apiMessage || 'AI 음원 직접 분석 시작에 실패했습니다.');
+      } else {
+        setApplyError(
+          err instanceof Error ? err.message : 'AI 음원 직접 분석 시작에 실패했습니다.',
+        );
+      }
+    } finally {
+      setIsRerunningAi(false);
+    }
   };
 
   return (
@@ -245,36 +292,64 @@ export const LyricsJobProgressModal: React.FC = () => {
             />
           )}
 
-          <div className="flex items-center justify-end gap-2">
-            {isFailed && (
-              <Button type="button" variant="secondary" size="sm" onClick={handleRetry}>
-                <RotateCcw className="w-3.5 h-3.5" />
-                다시 시도
-              </Button>
-            )}
+          {(isFailed || isCompleted) && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {isFailed && (
+                <Button type="button" variant="secondary" size="sm" onClick={handleRetry}>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  다시 시도
+                </Button>
+              )}
 
-            {isCompleted && !task.autoApplied && task.previewLyrics && (
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={handleApply}
-                disabled={isApplying}
-              >
-                {isApplying ? (
-                  <span className="flex items-center gap-1.5">
-                    <Spinner size="sm" /> 적용 중...
-                  </span>
-                ) : (
-                  '기존 가사에 덮어쓰기'
-                )}
-              </Button>
-            )}
+              {isCompleted && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleRerunAiOnly}
+                  disabled={isApplying || isRerunningAi || isExhausted}
+                  title={
+                    isExhausted
+                      ? '요청 한도에 도달했습니다. 초기화 후 다시 시도할 수 있습니다.'
+                      : 'DB 검색 없이 음원에서 직접 AI로 가사를 다시 생성합니다.'
+                  }
+                >
+                  {isRerunningAi ? (
+                    <span className="flex items-center gap-1.5">
+                      <Spinner size="sm" /> 시작 중...
+                    </span>
+                  ) : (
+                    <>
+                      <AudioLines className="w-3.5 h-3.5 text-[#8590ea]" />
+                      {task.lyricsStrategy === 'AI_AUDIO_ONLY'
+                        ? 'AI로 다시 생성'
+                        : 'AI로만 다시 찾기'}
+                    </>
+                  )}
+                </Button>
+              )}
 
-            <Button type="button" variant="ghost" size="sm" onClick={closeLyricsProgressModal}>
-              닫기
-            </Button>
-          </div>
+              {isCompleted && !task.autoApplied && task.previewLyrics && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={handleApply}
+                  disabled={isApplying || isRerunningAi}
+                >
+                  {isApplying ? (
+                    <span className="flex items-center gap-1.5">
+                      <Spinner size="sm" /> 적용 중...
+                    </span>
+                  ) : task.hadExistingLyrics === false ? (
+                    '가사 적용하기'
+                  ) : (
+                    '기존 가사에 덮어쓰기'
+                  )}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </Modal>

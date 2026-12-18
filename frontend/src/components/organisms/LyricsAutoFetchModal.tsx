@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
-import { ArrowLeftRight, Check, Clock, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, AudioLines, Check, Clock, Search, Sparkles } from 'lucide-react';
 import { lyricsApi } from '../../api/lyricsApi';
 import { useTagSyncStore } from '../../stores/tagSyncStore';
+import type { LyricsFetchStrategy } from '../../types/lyrics';
 import type { MusicFileDto } from '../../types/music';
 import {
   formatCountdown,
@@ -38,6 +39,7 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
     track.title?.trim() || track.fileName.replace(/\.[^/.]+$/, ''),
   );
   const [artist, setArtist] = useState(track.artist?.trim() || '');
+  const [strategy, setStrategy] = useState<LyricsFetchStrategy>('AUTO');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,18 +54,21 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!title.trim() || isExhausted) {
+    if ((strategy === 'AUTO' && !title.trim()) || isExhausted) {
       return;
     }
 
     setError(null);
     setIsSubmitting(true);
 
+    const resolvedTitle =
+      title.trim() || track.title?.trim() || track.fileName.replace(/\.[^/.]+$/, '');
     const request = {
-      title: title.trim(),
+      title: resolvedTitle,
       artist: artist.trim() || undefined,
       mode: 'ORIGINAL' as const,
-      applyStrategy: hasExistingLyrics ? ('PREVIEW_ONLY' as const) : ('AUTO_IF_EMPTY' as const),
+      applyStrategy: 'PREVIEW_ONLY' as const,
+      strategy,
     };
 
     try {
@@ -72,7 +77,7 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
 
       startLyricsAutoFetchSync({
         job,
-        title: title.trim() || track.fileName,
+        title: resolvedTitle || track.fileName,
         request,
       });
       onClose();
@@ -121,7 +126,7 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
               onChange={(e) => setTitle(e.target.value)}
               placeholder="곡 제목 입력"
               disabled={isSubmitting}
-              required
+              required={strategy === 'AUTO'}
             />
           </div>
           <div>
@@ -133,6 +138,52 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
               disabled={isSubmitting}
             />
           </div>
+        </div>
+      </div>
+
+      {/* Strategy selector */}
+      <div className="space-y-1.5">
+        <span className="block text-xs font-medium text-neutral-300">찾기 방식</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setStrategy('AUTO')}
+            disabled={isSubmitting}
+            aria-pressed={strategy === 'AUTO'}
+            className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer disabled:opacity-50 ${
+              strategy === 'AUTO'
+                ? 'border-[#5e6ad2]/50 bg-[#5e6ad2]/12 text-neutral-100'
+                : 'border-white/8 bg-white/3 text-neutral-300 hover:bg-white/5'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 text-xs font-medium">
+              <Search className="w-3.5 h-3.5 text-[#8590ea] shrink-0" />
+              <span>자동 탐색</span>
+            </div>
+            <p className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+              가사 DB 우선 조회 후 필요 시 AI 분석
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStrategy('AI_AUDIO_ONLY')}
+            disabled={isSubmitting}
+            aria-pressed={strategy === 'AI_AUDIO_ONLY'}
+            className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer disabled:opacity-50 ${
+              strategy === 'AI_AUDIO_ONLY'
+                ? 'border-[#5e6ad2]/50 bg-[#5e6ad2]/12 text-neutral-100'
+                : 'border-white/8 bg-white/3 text-neutral-300 hover:bg-white/5'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 text-xs font-medium">
+              <AudioLines className="w-3.5 h-3.5 text-[#8590ea] shrink-0" />
+              <span>AI로만 찾기</span>
+            </div>
+            <p className="text-[11px] text-neutral-400 mt-0.5 leading-snug">
+              DB 검색 없이 음원에서 직접 가사 생성
+            </p>
+          </button>
         </div>
       </div>
 
@@ -161,7 +212,7 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
         <p className="text-[11px] text-neutral-500">
           {hasExistingLyrics
             ? '기존 가사가 있어 완료 후 미리보기를 확인하고 덮어쓸 수 있습니다.'
-            : '등록된 가사가 없어 완료 시 자동으로 저장됩니다.'}
+            : '완료 후 미리보기를 확인하고 가사를 적용할 수 있습니다.'}
         </p>
       </div>
 
@@ -181,7 +232,7 @@ const LyricsAutoFetchForm: React.FC<LyricsAutoFetchFormProps> = ({ track, onClos
           <Button
             type="submit"
             variant="primary"
-            disabled={isSubmitting || !title.trim() || isExhausted}
+            disabled={isSubmitting || (strategy === 'AUTO' && !title.trim()) || isExhausted}
           >
             {isSubmitting ? (
               <span className="flex items-center gap-1.5">
