@@ -5,6 +5,7 @@ import { LandingHero } from './sections/LandingHero';
 import { LandingProblem } from './sections/LandingProblem';
 import { LandingSolution } from './sections/LandingSolution';
 import { LandingAudioEditor } from './sections/LandingAudioEditor';
+import { LandingAiLyrics } from './sections/LandingAiLyrics';
 // import { LandingFeatures } from './sections/LandingFeatures';
 import { LandingHowItWorks } from './sections/LandingHowItWorks';
 import { LandingFaq } from './sections/LandingFaq';
@@ -33,6 +34,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <LandingProblem />
         <LandingSolution />
         <LandingAudioEditor />
+        <LandingAiLyrics />
         {/* <LandingFeatures /> */}
         <LandingHowItWorks />
         <LandingFaq />

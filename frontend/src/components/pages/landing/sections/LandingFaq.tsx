@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, HelpCircle } from 'lucide-react';
+import { cn } from '../../../../utils/cn';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingFaq: React.FC = () => {
@@ -33,6 +34,10 @@ export const LandingFaq: React.FC = () => {
       a: '절대 공개되지 않습니다. 담음은 순수한 개인 클라우드 보관함(Personal Locker)입니다. 업로드된 파일은 사용자 고유 ID 기반으로 격리된 스토리지에 암호화되어 저장되며, 본인 계정 외에는 다른 사용자나 외부에 노출되지 않습니다.',
     },
     {
+      q: '가사가 없는 커버곡이나 소장 음원에도 가사를 볼 수 있나요?',
+      a: '네. 보유한 음원에 가사가 없더라도 보관함에서 AI 가사 찾기 기능으로 가사를 자동으로 가져올 수 있으며, 재생에 맞춰 실시간으로 보거나 직접 다듬을 수 있습니다.',
+    },
+    {
       q: '오디오 파일의 태그나 앨범 커버를 직접 수정할 수 있나요?',
       a: '네. 라이브러리 목록에서 곡 제목, 아티스트, 앨범명을 언제든지 인라인으로 편집할 수 있으며, 수정한 정보와 앨범 아트는 클라우드 원본 음원 태그에도 자동으로 안전하게 반영됩니다.',
     },
@@ -42,9 +47,10 @@ export const LandingFaq: React.FC = () => {
     <section
       id="faq"
       ref={ref}
-      className={`py-12 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#090a0b] transition-all duration-700 ease-out ${
-        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
-      }`}
+      className={cn(
+        'py-12 md:py-28 px-4 md:px-6 border-t border-white/6 bg-[#08090a] transition-all duration-700 ease-out',
+        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4',
+      )}
     >
       <div className="max-w-3xl mx-auto">
         {/* Section Header */}

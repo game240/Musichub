@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Music2 } from 'lucide-react';
 import { musicApi } from '../../api/musicApi';
+import { cn } from '../../utils/cn';
 
 export interface TrackArtworkProps {
   trackId: number;
@@ -66,7 +67,11 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   if (!hasArtwork || isError || !finalArtworkUrl) {
     return (
       <div
-        className={`bg-white/[0.04] flex items-center justify-center text-neutral-500 shrink-0 border border-white/[0.08] ${sizeClasses[size]} ${className}`}
+        className={cn(
+          'bg-white/[0.04] flex items-center justify-center text-neutral-500 shrink-0 border border-white/[0.08]',
+          sizeClasses[size],
+          className,
+        )}
       >
         <Music2 className={iconSizes[size]} />
       </div>
@@ -81,7 +86,11 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
       onError={() => {
         setIsError(true);
       }}
-      className={`object-cover shrink-0 border border-white/[0.08] shadow-md ${sizeClasses[size]} ${className}`}
+      className={cn(
+        'object-cover shrink-0 border border-white/[0.08] shadow-md',
+        sizeClasses[size],
+        className,
+      )}
     />
   );
 };

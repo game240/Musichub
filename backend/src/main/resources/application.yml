@@ -70,6 +70,19 @@ musichub:
   mail:
     from: ${SPRING_MAIL_FROM:}
 
+  ai:
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      query-model: ${GEMINI_QUERY_MODEL:gemini-3.5-flash-lite}
+      audio-model: ${GEMINI_AUDIO_MODEL:gemini-3.5-flash-lite}
+      max-validation-retries: 1
+
+  lyrics:
+    lrclib-base-url: ${LRCLIB_BASE_URL:https://lrclib.net/api}
+    rate-limit-max-requests: 15
+    rate-limit-window-minutes: 10
+
 logging:
   level:
     com.musichub: DEBUG

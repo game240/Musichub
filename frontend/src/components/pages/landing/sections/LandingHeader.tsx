@@ -31,6 +31,7 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, o
     { label: '문제점', href: '#problem' },
     { label: '해결책', href: '#solution' },
     { label: '오디오 편집', href: '#audio-editor' },
+    { label: 'AI 가사', href: '#lyrics-sync' },
     { label: '이용 방법', href: '#how-it-works' },
     { label: '자주 묻는 질문', href: '#faq' },
   ];

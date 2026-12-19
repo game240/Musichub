@@ -1,15 +1,27 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ListMusic, Download, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
+import {
+  ListMusic,
+  Download,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  ChevronUp,
+  ChevronDown,
+} from 'lucide-react';
 import { usePlayerStore } from '../../../stores/playerStore';
 import { TrackArtwork } from '../../molecules/TrackArtwork';
 import { PlayerControls } from './PlayerControls';
 import { PlayerSeekBar } from './PlayerSeekBar';
 import { VolumeSlider } from '../../molecules/VolumeSlider';
 import { PlayerQueueDrawer } from './queue/PlayerQueueDrawer';
+import { PlayerLyricsOverlay } from './lyrics/PlayerLyricsOverlay';
 import { Tooltip } from '../../atoms/Tooltip';
 import { Spinner } from '../../atoms/Spinner';
 import { musicApi } from '../../../api/musicApi';
 import { triggerBrowserDownload } from '../../../utils/downloadFile';
+
+type ActiveDrawer = 'none' | 'queue' | 'lyrics';
 
 export const GlobalPlayer: React.FC = () => {
   const {
@@ -37,57 +49,78 @@ export const GlobalPlayer: React.FC = () => {
     removeFromQueue,
     clearQueue,
     reorderQueue,
+    updateTrackInfo,
   } = usePlayerStore();
 
-  const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
   const [isDownloadingCurrent, setIsDownloadingCurrent] = useState(false);
 
-  // Sync isQueueOpen with browser history state (supports mobile hardware/browser back gesture)
+  const isQueueOpen = activeDrawer === 'queue';
+  const isLyricsOpen = activeDrawer === 'lyrics';
+
+  // Sync activeDrawer with browser history state (supports mobile hardware/browser back gesture)
   useEffect(() => {
-    // If refreshed while drawer was open, clean up leftover history state
-    if (window.history.state?.musichubDrawer === 'queue') {
+    const existingDrawer = window.history.state?.musichubDrawer;
+    if (existingDrawer === 'queue' || existingDrawer === 'lyrics') {
       const cleanState = { ...window.history.state };
       delete cleanState.musichubDrawer;
       window.history.replaceState(cleanState, '');
     }
 
     const handlePopState = (event: PopStateEvent) => {
-      const hasQueueState = event.state?.musichubDrawer === 'queue';
-      setIsQueueOpen(hasQueueState);
+      const drawerState = event.state?.musichubDrawer;
+      if (drawerState === 'queue' || drawerState === 'lyrics') {
+        setActiveDrawer(drawerState);
+      } else {
+        setActiveDrawer('none');
+      }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
-      if (window.history.state?.musichubDrawer === 'queue') {
+      const currentDrawer = window.history.state?.musichubDrawer;
+      if (currentDrawer === 'queue' || currentDrawer === 'lyrics') {
         window.history.back();
       }
     };
   }, []);
 
-  const openQueue = useCallback(() => {
-    if (!isQueueOpen) {
-      window.history.pushState({ ...window.history.state, musichubDrawer: 'queue' }, '');
-      setIsQueueOpen(true);
-    }
-  }, [isQueueOpen]);
+  const openDrawer = useCallback(
+    (target: Exclude<ActiveDrawer, 'none'>) => {
+      if (activeDrawer === target) {
+        return;
+      }
+      if (activeDrawer === 'none') {
+        window.history.pushState({ ...window.history.state, musichubDrawer: target }, '');
+      } else {
+        window.history.replaceState({ ...window.history.state, musichubDrawer: target }, '');
+      }
+      setActiveDrawer(target);
+    },
+    [activeDrawer],
+  );
 
-  const closeQueue = useCallback(() => {
-    if (isQueueOpen) {
-      setIsQueueOpen(false);
-      if (window.history.state?.musichubDrawer === 'queue') {
+  const closeDrawer = useCallback(() => {
+    if (activeDrawer !== 'none') {
+      setActiveDrawer('none');
+      const currentDrawer = window.history.state?.musichubDrawer;
+      if (currentDrawer === 'queue' || currentDrawer === 'lyrics') {
         window.history.back();
       }
     }
-  }, [isQueueOpen]);
+  }, [activeDrawer]);
 
-  const toggleQueue = useCallback(() => {
-    if (isQueueOpen) {
-      closeQueue();
-    } else {
-      openQueue();
-    }
-  }, [isQueueOpen, openQueue, closeQueue]);
+  const toggleDrawer = useCallback(
+    (target: Exclude<ActiveDrawer, 'none'>) => {
+      if (activeDrawer === target) {
+        closeDrawer();
+      } else {
+        openDrawer(target);
+      }
+    },
+    [activeDrawer, openDrawer, closeDrawer],
+  );
 
   const handleDownloadCurrent = async () => {
     if (!currentTrack || isDownloadingCurrent) return;
@@ -138,10 +171,15 @@ export const GlobalPlayer: React.FC = () => {
 
         {/* Mobile Main Row */}
         <div className="flex-1 flex items-center justify-between px-3.5 gap-2">
-          {/* Metadata */}
-          <div
-            className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer"
-            onClick={openQueue}
+          {/* Metadata (Click to toggle Lyrics & Track Info) */}
+          <button
+            type="button"
+            onClick={() => toggleDrawer('lyrics')}
+            aria-expanded={isLyricsOpen}
+            aria-label={isLyricsOpen ? '가사 화면 닫기' : '가사 및 곡 정보 열기'}
+            className={`flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-lg px-1.5 py-1 -ml-1.5 transition-colors cursor-pointer ${
+              isLyricsOpen ? 'bg-[#5e6ad2]/15' : 'active:bg-white/[0.06]'
+            }`}
           >
             <TrackArtwork
               trackId={currentTrack.id}
@@ -151,14 +189,18 @@ export const GlobalPlayer: React.FC = () => {
               size="sm"
             />
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-neutral-100 truncate">
+              <p
+                className={`text-xs font-semibold truncate ${
+                  isLyricsOpen ? 'text-[#a5aef3]' : 'text-neutral-100'
+                }`}
+              >
                 {currentTrack.title || currentTrack.fileName}
               </p>
               <p className="text-[10px] text-neutral-400 truncate">
                 {currentTrack.artist || '알 수 없는 아티스트'}
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Controls */}
           <div className="flex items-center gap-1 shrink-0">
@@ -196,7 +238,7 @@ export const GlobalPlayer: React.FC = () => {
 
             <button
               type="button"
-              onClick={toggleQueue}
+              onClick={() => toggleDrawer('queue')}
               aria-label="재생목록 열기"
               className={`p-1.5 rounded-lg border transition-colors cursor-pointer ml-0.5 ${
                 isQueueOpen
@@ -212,23 +254,55 @@ export const GlobalPlayer: React.FC = () => {
 
       {/* Desktop Player Dock (>= md) */}
       <div className="hidden md:flex w-full h-20 bg-[#08090a]/90 border-t border-white/[0.08] backdrop-blur-2xl px-6 items-center justify-between shadow-2xl">
-        {/* Left: Now Playing Metadata */}
-        <div className="flex items-center gap-3 w-1/4 min-w-[200px]">
-          <TrackArtwork
-            trackId={currentTrack.id}
-            hasArtwork={currentTrack.hasArtwork}
-            artworkUrl={currentTrack.artworkUrl}
-            title={currentTrack.title}
-            size="md"
-          />
-          <div className="min-w-0 pr-2">
-            <p className="text-sm font-semibold text-neutral-100 truncate">
-              {currentTrack.title || currentTrack.fileName}
-            </p>
-            <p className="text-xs text-neutral-400 truncate">
-              {currentTrack.artist || '알 수 없는 아티스트'}
-            </p>
-          </div>
+        {/* Left: Now Playing Metadata (Click to toggle Lyrics & Track Info) */}
+        <div className="flex items-center w-1/4 min-w-[200px]">
+          <Tooltip content={isLyricsOpen ? '가사 닫기' : '가사 및 곡 정보 보기'} side="top">
+            <button
+              type="button"
+              onClick={() => toggleDrawer('lyrics')}
+              aria-expanded={isLyricsOpen}
+              aria-label={isLyricsOpen ? '가사 화면 닫기' : '가사 및 곡 정보 열기'}
+              className={`group flex items-center gap-3 max-w-full rounded-xl px-2 py-1.5 -ml-2 text-left border transition-colors duration-150 cursor-pointer ${
+                isLyricsOpen
+                  ? 'bg-[#5e6ad2]/15 border-[#5e6ad2]/30'
+                  : 'border-transparent hover:bg-white/[0.05]'
+              }`}
+            >
+              <div className="relative shrink-0">
+                <TrackArtwork
+                  trackId={currentTrack.id}
+                  hasArtwork={currentTrack.hasArtwork}
+                  artworkUrl={currentTrack.artworkUrl}
+                  title={currentTrack.title}
+                  size="md"
+                />
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-0 rounded-lg bg-black/55 flex items-center justify-center transition-opacity duration-150 ${
+                    isLyricsOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  {isLyricsOpen ? (
+                    <ChevronDown className="w-4 h-4 text-[#8590ea]" />
+                  ) : (
+                    <ChevronUp className="w-4 h-4 text-white" />
+                  )}
+                </span>
+              </div>
+              <div className="min-w-0 pr-1">
+                <p
+                  className={`text-sm font-semibold truncate transition-colors ${
+                    isLyricsOpen ? 'text-[#a5aef3]' : 'text-neutral-100 group-hover:text-white'
+                  }`}
+                >
+                  {currentTrack.title || currentTrack.fileName}
+                </p>
+                <p className="text-xs text-neutral-400 truncate">
+                  {currentTrack.artist || '알 수 없는 아티스트'}
+                </p>
+              </div>
+            </button>
+          </Tooltip>
         </div>
 
         {/* Center: Controls & Seek bar */}
@@ -274,7 +348,7 @@ export const GlobalPlayer: React.FC = () => {
           <Tooltip content="재생목록" side="top">
             <button
               type="button"
-              onClick={toggleQueue}
+              onClick={() => toggleDrawer('queue')}
               className={`p-2 rounded-lg border transition-colors duration-150 cursor-pointer ${
                 isQueueOpen
                   ? 'text-[#8590ea] bg-[#5e6ad2]/15 border-[#5e6ad2]/30'
@@ -287,10 +361,21 @@ export const GlobalPlayer: React.FC = () => {
         </div>
       </div>
 
+      {/* Lyrics & Now Playing Overlay */}
+      <PlayerLyricsOverlay
+        isOpen={isLyricsOpen}
+        onClose={closeDrawer}
+        onOpenQueue={() => openDrawer('queue')}
+        track={currentTrack}
+        currentTime={currentTime}
+        onSeek={seekTo}
+        onTrackUpdated={updateTrackInfo}
+      />
+
       {/* Queue Drawer */}
       <PlayerQueueDrawer
         isOpen={isQueueOpen}
-        onClose={closeQueue}
+        onClose={closeDrawer}
         queue={isShuffle && shuffledQueue.length > 0 ? shuffledQueue : queue}
         isShuffle={isShuffle}
         currentTrackId={currentTrack.id}

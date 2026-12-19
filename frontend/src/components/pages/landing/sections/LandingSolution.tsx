@@ -22,6 +22,12 @@ export const LandingSolution: React.FC = () => {
       musichub: '브라우저에서 내에서 직접 수정 및 여러 곡 일괄 수정/다운로드 가능',
     },
     {
+      category: '가사 지원',
+      local: '가사 파일을 직접 구해 넣거나 가사 없이 감상',
+      streaming: '미발매, 커버곡은 가사 지원 불가',
+      musichub: '소장 음원도 AI로 가사를 자동으로 찾아 실시간 재생 연동',
+    },
+    {
       category: '용량 & 비용',
       local: '기기 용량 제한 및 클라우드 저장소 비용 필요',
       streaming:
