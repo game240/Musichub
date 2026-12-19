@@ -1,10 +1,9 @@
 package com.musichub.backend.domain.playback
 
-import com.musichub.backend.domain.music.MusicFile
-import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileStatus
+import com.musichub.backend.domain.music.MusicFileSummary
+import com.musichub.backend.domain.music.MusicFileSummaryRepository
 import com.musichub.backend.domain.storage.StorageService
-import com.musichub.backend.domain.user.User
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -20,7 +19,7 @@ import java.util.Optional
 class PlaybackServiceTest {
 
     private lateinit var playbackStateRepository: PlaybackStateRepository
-    private lateinit var musicFileRepository: MusicFileRepository
+    private lateinit var musicFileSummaryRepository: MusicFileSummaryRepository
     private lateinit var storageService: StorageService
 
     private lateinit var playbackService: PlaybackService
@@ -33,12 +32,12 @@ class PlaybackServiceTest {
     @BeforeEach
     fun setUp() {
         playbackStateRepository = mock(PlaybackStateRepository::class.java)
-        musicFileRepository = mock(MusicFileRepository::class.java)
+        musicFileSummaryRepository = mock(MusicFileSummaryRepository::class.java)
         storageService = mock(StorageService::class.java)
 
         playbackService = PlaybackService(
             playbackStateRepository = playbackStateRepository,
-            musicFileRepository = musicFileRepository,
+            musicFileSummaryRepository = musicFileSummaryRepository,
             storageService = storageService
         )
     }
@@ -61,8 +60,7 @@ class PlaybackServiceTest {
 
     @Test
     fun `getPlaybackState reads directly from Caffeine cache on second call without hitting DB`() {
-        val user = User(id = 1L, providerId = "test", email = "test@example.com")
-        val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
+        val track1 = MusicFileSummary(id = 10L, userId = 1L, fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
         val dbState = PlaybackState(
             userId = 1L,
             currentTrackId = 10L,
@@ -76,7 +74,7 @@ class PlaybackServiceTest {
         )
         given(playbackStateRepository.findById(1L)).willReturn(Optional.of(dbState))
         given(
-            musicFileRepository.findAllByIdInAndUserIdAndStatus(
+            musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
                 ids = setOf(10L),
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE
@@ -97,9 +95,8 @@ class PlaybackServiceTest {
 
     @Test
     fun `getPlaybackState falls back to DB on cold start and filters deleted tracks`() {
-        val user = User(id = 1L, providerId = "test", email = "test@example.com")
-        val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1", lyrics = "Lyrics 1")
-        val track2 = MusicFile(id = 20L, user = user, storageKey = "k2", fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
+        val track1 = MusicFileSummary(id = 10L, userId = 1L, fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
+        val track2 = MusicFileSummary(id = 20L, userId = 1L, fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
 
         val dbState = PlaybackState(
             userId = 1L,
@@ -115,7 +112,7 @@ class PlaybackServiceTest {
 
         given(playbackStateRepository.findById(1L)).willReturn(Optional.of(dbState))
         given(
-            musicFileRepository.findAllByIdInAndUserIdAndStatus(
+            musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
                 ids = setOf(10L, 999L, 20L),
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE
@@ -277,9 +274,8 @@ class PlaybackServiceTest {
 
     @Test
     fun `getPlaybackState preserves duplicate track ids stored in session`() {
-        val user = User(id = 1L, providerId = "test", email = "test@example.com")
-        val track1 = MusicFile(id = 10L, user = user, storageKey = "k1", fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
-        val track2 = MusicFile(id = 20L, user = user, storageKey = "k2", fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
+        val track1 = MusicFileSummary(id = 10L, userId = 1L, fileName = "song1.mp3", fileSize = 1000L, title = "Song 1")
+        val track2 = MusicFileSummary(id = 20L, userId = 1L, fileName = "song2.mp3", fileSize = 2000L, title = "Song 2")
 
         val dbState = PlaybackState(
             userId = 1L,
@@ -293,7 +289,7 @@ class PlaybackServiceTest {
         )
         given(playbackStateRepository.findById(1L)).willReturn(Optional.of(dbState))
         given(
-            musicFileRepository.findAllByIdInAndUserIdAndStatus(
+            musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
                 ids = setOf(10L, 20L),
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE

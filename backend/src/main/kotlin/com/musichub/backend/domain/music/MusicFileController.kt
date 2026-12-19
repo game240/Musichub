@@ -87,24 +87,43 @@ data class MusicFileDto(
             entity: MusicFile,
             artworkUrl: String? = null,
             includeLyrics: Boolean = true
-        ): MusicFileDto = MusicFileDto(
-            id = entity.id,
-            fileName = entity.fileName,
-            title = entity.title,
-            artist = entity.artist,
-            album = entity.album,
-            year = entity.year,
-            genre = entity.genre,
-            trackNumber = entity.trackNumber,
-            durationMs = entity.durationMs,
-            fileSize = entity.fileSize,
-            hasArtwork = entity.artworkStorageKey != null,
+        ): MusicFileDto = fromFields(
+            fields = entity,
             artworkUrl = artworkUrl,
-            lyrics = if (includeLyrics) entity.lyrics else null,
-            playCount = entity.playCount,
-            lastPlayedAt = entity.lastPlayedAt,
-            tagSyncStatus = entity.tagSyncStatus.name,
-            createdAt = entity.createdAt
+            lyrics = if (includeLyrics) entity.lyrics else null
+        )
+
+        fun from(
+            fields: MusicFileFields,
+            artworkUrl: String? = null
+        ): MusicFileDto = fromFields(
+            fields = fields,
+            artworkUrl = artworkUrl,
+            lyrics = null
+        )
+
+        private fun fromFields(
+            fields: MusicFileFields,
+            artworkUrl: String?,
+            lyrics: String?
+        ): MusicFileDto = MusicFileDto(
+            id = fields.id,
+            fileName = fields.fileName,
+            title = fields.title,
+            artist = fields.artist,
+            album = fields.album,
+            year = fields.year,
+            genre = fields.genre,
+            trackNumber = fields.trackNumber,
+            durationMs = fields.durationMs,
+            fileSize = fields.fileSize,
+            hasArtwork = fields.artworkStorageKey != null,
+            artworkUrl = artworkUrl,
+            lyrics = lyrics,
+            playCount = fields.playCount,
+            lastPlayedAt = fields.lastPlayedAt,
+            tagSyncStatus = fields.tagSyncStatus.name,
+            createdAt = fields.createdAt
         )
     }
 }
@@ -179,7 +198,7 @@ class MusicFileController(
         @RequestParam(required = false) search: String? = null
     ): ResponseEntity<Page<MusicFileDto>> {
         val page = musicFileService.listMusicFiles(user.id, pageable, search)
-            .map { musicFileService.toDto(it, includeLyrics = false) }
+            .map { musicFileService.toDto(it) }
         return ResponseEntity.ok(page)
     }
 
@@ -190,7 +209,7 @@ class MusicFileController(
         @RequestParam(required = false) search: String? = null
     ): ResponseEntity<List<MusicFileDto>> {
         val tracks = musicFileService.listAllMusicFiles(user.id, sort, search)
-            .map { musicFileService.toDto(it, includeLyrics = false) }
+            .map { musicFileService.toDto(it) }
         return ResponseEntity.ok(tracks)
     }
 

@@ -17,12 +17,30 @@ enum class TagSyncStatus {
     FAILED
 }
 
+interface MusicFileFields {
+    val id: Long
+    val fileName: String
+    val title: String?
+    val artist: String?
+    val album: String?
+    val year: Int?
+    val genre: String?
+    val trackNumber: Int?
+    val durationMs: Long?
+    val fileSize: Long
+    val artworkStorageKey: String?
+    val playCount: Int
+    val lastPlayedAt: Instant?
+    val tagSyncStatus: TagSyncStatus
+    val createdAt: Instant
+}
+
 @Entity
 @Table(name = "music_file")
 class MusicFile(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Long = 0,
+    override val id: Long = 0,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
@@ -32,48 +50,48 @@ class MusicFile(
     var storageKey: String,
 
     @Column(name = "file_name", nullable = false, length = 500)
-    var fileName: String,
+    override var fileName: String,
 
     @Column(name = "mime_type", nullable = false, length = 100)
     var mimeType: String = "audio/mpeg",
 
     @Column(name = "file_size", nullable = false)
-    var fileSize: Long,
+    override var fileSize: Long,
 
     // ID3 / Vorbis Metadata
     @Column(length = 500)
-    var title: String? = null,
+    override var title: String? = null,
 
     @Column(length = 500)
-    var artist: String? = null,
+    override var artist: String? = null,
 
     @Column(length = 500)
-    var album: String? = null,
+    override var album: String? = null,
 
-    var year: Int? = null,
+    override var year: Int? = null,
 
     @Column(length = 255)
-    var genre: String? = null,
+    override var genre: String? = null,
 
     @Column(name = "track_number")
-    var trackNumber: Int? = null,
+    override var trackNumber: Int? = null,
 
     @Column(name = "duration_ms")
-    var durationMs: Long? = null,
+    override var durationMs: Long? = null,
 
     // Lyrics & Playback Stats
     @Column(columnDefinition = "TEXT")
     var lyrics: String? = null,
 
     @Column(name = "play_count", nullable = false)
-    var playCount: Int = 0,
+    override var playCount: Int = 0,
 
     @Column(name = "last_played_at")
-    var lastPlayedAt: Instant? = null,
+    override var lastPlayedAt: Instant? = null,
 
     // Album Artwork
     @Column(name = "artwork_storage_key", length = 500)
-    var artworkStorageKey: String? = null,
+    override var artworkStorageKey: String? = null,
 
     @Column(name = "artwork_mime_type", length = 64)
     var artworkMimeType: String? = null,
@@ -84,14 +102,14 @@ class MusicFile(
 
     @Enumerated(EnumType.STRING)
     @Column(name = "tag_sync_status", nullable = false, length = 32)
-    var tagSyncStatus: TagSyncStatus = TagSyncStatus.SYNCED,
+    override var tagSyncStatus: TagSyncStatus = TagSyncStatus.SYNCED,
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    override val createdAt: Instant = Instant.now(),
 
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant = Instant.now()
-) {
+) : MusicFileFields {
     fun updateMetadata(
         title: String?,
         artist: String?,

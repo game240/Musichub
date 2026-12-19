@@ -2,6 +2,7 @@ package com.musichub.backend.domain.playlist
 
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileDto
+import com.musichub.backend.domain.music.MusicFileFields
 import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileStatus
 import com.musichub.backend.domain.storage.StorageService
@@ -93,9 +94,9 @@ class PlaylistService(
         return found.associateBy { it.id }
     }
 
-    private fun toMusicDto(file: MusicFile): MusicFileDto {
-        val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(file, artworkUrl, includeLyrics = false)
+    private fun toMusicDto(fields: MusicFileFields): MusicFileDto {
+        val artworkUrl = fields.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
+        return MusicFileDto.from(fields, artworkUrl)
     }
 
     private fun extractCoverArtworkUrls(activeItems: List<PlaylistItem>): List<String> {
@@ -106,6 +107,19 @@ class PlaylistService(
             val key = file.artworkStorageKey ?: continue
             if (seenTrackIds.add(file.id)) {
                 urls.add(storageService.generatePresignedGetUrl(key))
+                if (urls.size >= MAX_COVER_ARTWORKS) break
+            }
+        }
+        return urls
+    }
+
+    private fun extractCoverArtworkUrlsFromItems(itemDtos: List<PlaylistItemDto>): List<String> {
+        val seenTrackIds = HashSet<Long>()
+        val urls = mutableListOf<String>()
+        for (item in itemDtos) {
+            val url = item.track.artworkUrl ?: continue
+            if (seenTrackIds.add(item.track.id)) {
+                urls.add(url)
                 if (urls.size >= MAX_COVER_ARTWORKS) break
             }
         }
@@ -125,6 +139,20 @@ class PlaylistService(
         )
     }
 
+    private fun toDetailDtoFromItemDtos(playlist: Playlist, itemDtos: List<PlaylistItemDto>): PlaylistDetailDto {
+        return PlaylistDetailDto(
+            id = playlist.id,
+            name = playlist.name,
+            description = playlist.description,
+            trackCount = itemDtos.size,
+            totalDurationMs = itemDtos.sumOf { it.track.durationMs ?: 0L },
+            coverArtworkUrls = extractCoverArtworkUrlsFromItems(itemDtos),
+            items = itemDtos,
+            createdAt = playlist.createdAt,
+            updatedAt = playlist.updatedAt
+        )
+    }
+
     private fun toDetailDto(playlist: Playlist, activeItems: List<PlaylistItem>): PlaylistDetailDto {
         val itemDtos = activeItems.mapIndexed { idx, item ->
             PlaylistItemDto(
@@ -134,17 +162,7 @@ class PlaylistService(
                 track = toMusicDto(item.musicFile)
             )
         }
-        return PlaylistDetailDto(
-            id = playlist.id,
-            name = playlist.name,
-            description = playlist.description,
-            trackCount = activeItems.size,
-            totalDurationMs = activeItems.sumOf { it.musicFile.durationMs ?: 0L },
-            coverArtworkUrls = extractCoverArtworkUrls(activeItems),
-            items = itemDtos,
-            createdAt = playlist.createdAt,
-            updatedAt = playlist.updatedAt
-        )
+        return toDetailDtoFromItemDtos(playlist, itemDtos)
     }
 
     @Transactional(readOnly = true)
@@ -207,10 +225,16 @@ class PlaylistService(
     @Transactional(readOnly = true)
     fun getPlaylistDetail(userId: Long, playlistId: Long): PlaylistDetailDto {
         val playlist = findOwnedPlaylist(userId, playlistId)
-        val activeItems = playlistItemRepository
-            .findAllWithMusicFileByPlaylistIdOrderByPosition(playlistId)
-            .filter { it.musicFile.status == MusicFileStatus.ACTIVE }
-        return toDetailDto(playlist, activeItems)
+        val rows = playlistItemRepository.findAllSummaryRowsByPlaylistIdAndStatusOrderByPosition(playlistId)
+        val itemDtos = rows.mapIndexed { idx, row ->
+            PlaylistItemDto(
+                itemId = row.itemId,
+                position = idx,
+                addedAt = row.addedAt,
+                track = toMusicDto(row)
+            )
+        }
+        return toDetailDtoFromItemDtos(playlist, itemDtos)
     }
 
     @Transactional

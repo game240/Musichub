@@ -62,6 +62,7 @@ data class MetadataSuggestionsDto(
 @Service
 class MusicFileService(
     private val musicFileRepository: MusicFileRepository,
+    private val musicFileSummaryRepository: MusicFileSummaryRepository,
     private val userRepository: UserRepository,
     private val storageService: StorageService,
     private val metadataReader: MetadataReader,
@@ -404,6 +405,11 @@ class MusicFileService(
         return MusicFileDto.from(musicFile, artworkUrl, includeLyrics)
     }
 
+    fun toDto(fields: MusicFileFields): MusicFileDto {
+        val artworkUrl = fields.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
+        return MusicFileDto.from(fields, artworkUrl)
+    }
+
     @Transactional(readOnly = true)
     fun getLibrarySummary(userId: Long): LibrarySummaryDto {
         val totalTrackCount = musicFileRepository.countByUserIdAndStatus(userId, MusicFileStatus.ACTIVE)
@@ -425,37 +431,37 @@ class MusicFileService(
     }
 
     @Transactional(readOnly = true)
-    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFile> {
+    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFileSummary> {
         val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
 
         return if (normalizedSearch != null) {
             val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
-            musicFileRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
+            musicFileSummaryRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
                 userId = userId,
                 search = normalizedSearch,
                 pageable = unsortedPageable
             )
         } else if (isDefaultOrTitleSort(pageable.sort)) {
             val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
-            musicFileRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, unsortedPageable)
+            musicFileSummaryRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, unsortedPageable)
         } else {
-            musicFileRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, pageable)
+            musicFileSummaryRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, pageable)
         }
     }
 
     @Transactional(readOnly = true)
-    fun listAllMusicFiles(userId: Long, sort: Sort, search: String? = null): List<MusicFile> {
+    fun listAllMusicFiles(userId: Long, sort: Sort, search: String? = null): List<MusicFileSummary> {
         val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
 
         return if (normalizedSearch != null) {
-            musicFileRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(
+            musicFileSummaryRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(
                 userId = userId,
                 search = normalizedSearch
             )
         } else if (isDefaultOrTitleSort(sort)) {
-            musicFileRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(userId)
+            musicFileSummaryRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(userId)
         } else {
-            musicFileRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, sort)
+            musicFileSummaryRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, sort)
         }
     }
 
@@ -630,16 +636,36 @@ class MusicFileService(
      */
     @Transactional(readOnly = true)
     fun getMetadataSuggestions(userId: Long, artist: String?): MetadataSuggestionsDto {
-        val artists = musicFileRepository.findDistinctArtistsByUserIdAndStatus(userId)
-        val albums = if (!artist.isNullOrBlank()) {
-            val artistAlbums = musicFileRepository.findDistinctAlbumsByUserIdAndArtistAndStatus(userId, artist.trim())
-            val allAlbums = musicFileRepository.findDistinctAlbumsByUserIdAndStatus(userId)
-            val remaining = allAlbums.filter { it !in artistAlbums }
-            artistAlbums + remaining
-        } else {
-            musicFileRepository.findDistinctAlbumsByUserIdAndStatus(userId)
+        val rows = musicFileRepository.findDistinctArtistAndAlbumSuggestions(userId)
+        val normalizedTargetArtist = artist?.trim()?.takeIf { it.isNotEmpty() }
+
+        val artistSet = TreeSet<String>()
+        val matchedAlbumSet = TreeSet<String>()
+        val otherAlbumSet = TreeSet<String>()
+
+        for (row in rows) {
+            val rowArtist = row.artist?.trim()?.takeIf { it.isNotEmpty() }
+            val rowAlbum = row.album?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (rowArtist != null) {
+                artistSet.add(rowArtist)
+            }
+            if (rowAlbum != null) {
+                if (normalizedTargetArtist != null && rowArtist != null && rowArtist.equals(normalizedTargetArtist, ignoreCase = true)) {
+                    matchedAlbumSet.add(rowAlbum)
+                } else {
+                    otherAlbumSet.add(rowAlbum)
+                }
+            }
         }
-        return MetadataSuggestionsDto(artists = artists, albums = albums)
+
+        val albums = if (matchedAlbumSet.isEmpty()) {
+            otherAlbumSet.toList()
+        } else {
+            matchedAlbumSet.toList() + otherAlbumSet.filter { it !in matchedAlbumSet }
+        }
+
+        return MetadataSuggestionsDto(artists = artistSet.toList(), albums = albums)
     }
 
     private fun validateStorageQuotas(userId: Long, incomingBytes: Long) {
