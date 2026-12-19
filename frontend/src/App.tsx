@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { hasAuthSessionHint, useAuthStore } from './stores/authStore';
 import { isAuthenticatedRoutePath, preloadRouteChunksForPath } from './utils/routePreload';
@@ -122,6 +122,7 @@ const HeaderStatusSkeleton: React.FC = () => (
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isLoading, checkAuthSession, logout } = useAuthStore();
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(getRouteFromPath);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<number | null>(
     getPlaylistIdFromPath,
@@ -151,9 +152,18 @@ const AppContent: React.FC = () => {
     const handlePopState = () => {
       setCurrentRoute(getRouteFromPath());
       setSelectedPlaylistId(getPlaylistIdFromPath());
+      setIsMobileDrawerOpen(false);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const toggleMobileDrawer = useCallback(() => {
+    setIsMobileDrawerOpen((prev) => !prev);
+  }, []);
+
+  const closeMobileDrawer = useCallback(() => {
+    setIsMobileDrawerOpen(false);
   }, []);
 
   // Automatic scroll restoration to top on route change
@@ -325,11 +335,18 @@ const AppContent: React.FC = () => {
           onNavigateLibrary={navigateToLibrary}
           onNavigateAbout={navigateToAbout}
           user={null}
+          onCloseMobileDrawer={closeMobileDrawer}
         />
       );
 
       return (
-        <AppLayout sidebar={loadingSidebar} headerRight={<HeaderStatusSkeleton />}>
+        <AppLayout
+          sidebar={loadingSidebar}
+          headerRight={<HeaderStatusSkeleton />}
+          isMobileDrawerOpen={isMobileDrawerOpen}
+          onToggleMobileDrawer={toggleMobileDrawer}
+          onCloseMobileDrawer={closeMobileDrawer}
+        >
           {activeRouteSkeleton}
         </AppLayout>
       );
@@ -408,6 +425,7 @@ const AppContent: React.FC = () => {
       onNavigateAdmin={navigateToAdmin}
       onNavigateAbout={navigateToAbout}
       user={user}
+      onCloseMobileDrawer={closeMobileDrawer}
     />
   ) : undefined;
 
@@ -416,6 +434,9 @@ const AppContent: React.FC = () => {
       <AppLayout
         sidebar={sidebar}
         headerRight={headerRight}
+        isMobileDrawerOpen={isMobileDrawerOpen}
+        onToggleMobileDrawer={toggleMobileDrawer}
+        onCloseMobileDrawer={closeMobileDrawer}
         bottomBar={
           <Suspense fallback={null}>
             <GlobalPlayer />

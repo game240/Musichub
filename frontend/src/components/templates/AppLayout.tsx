@@ -50,6 +50,18 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isDrawerOpen, handleCloseDrawer]);
 
+  // Close drawer when viewport crosses into desktop layout
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches && isDrawerOpen) {
+        handleCloseDrawer();
+      }
+    };
+    mediaQuery.addEventListener('change', handleMediaChange);
+    return () => mediaQuery.removeEventListener('change', handleMediaChange);
+  }, [isDrawerOpen, handleCloseDrawer]);
+
   // Lock body scroll when mobile drawer is open
   useEffect(() => {
     if (isDrawerOpen) {
