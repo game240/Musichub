@@ -10,6 +10,7 @@ import java.time.Duration
 @Service
 class RecentlyPlayedService(
     private val musicFileRepository: MusicFileRepository,
+    private val musicFileSummaryRepository: MusicFileSummaryRepository,
     private val storageService: StorageService
 ) {
     companion object {
@@ -24,9 +25,9 @@ class RecentlyPlayedService(
         .expireAfterAccess(RECENT_CACHE_TTL)
         .build()
 
-    private fun toDto(file: MusicFile): MusicFileDto {
-        val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(file, artworkUrl, includeLyrics = false)
+    private fun toDto(fields: MusicFileFields): MusicFileDto {
+        val artworkUrl = fields.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
+        return MusicFileDto.from(fields, artworkUrl)
     }
 
     @Transactional
@@ -52,7 +53,7 @@ class RecentlyPlayedService(
         val cachedIds = recentCache.getIfPresent(userId)
         if (!cachedIds.isNullOrEmpty()) {
             val targetIds = cachedIds.take(safeLimit)
-            val files = musicFileRepository.findAllByIdInAndUserIdAndStatus(
+            val files = musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
                 ids = targetIds,
                 userId = userId,
                 status = MusicFileStatus.ACTIVE
@@ -62,7 +63,7 @@ class RecentlyPlayedService(
         }
 
         // 2. 캐시 미스 시 PostgreSQL DB 조회
-        val dbFiles = musicFileRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
+        val dbFiles = musicFileSummaryRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
             userId = userId,
             status = MusicFileStatus.ACTIVE
         )

@@ -29,6 +29,7 @@ import java.util.Optional
 class MusicFileDirectUploadTest {
 
     private lateinit var musicFileRepository: MusicFileRepository
+    private lateinit var musicFileSummaryRepository: MusicFileSummaryRepository
     private lateinit var userRepository: UserRepository
     private lateinit var storageService: StorageService
     private lateinit var metadataReader: MetadataReader
@@ -48,6 +49,7 @@ class MusicFileDirectUploadTest {
     @BeforeEach
     fun setUp() {
         musicFileRepository = mock(MusicFileRepository::class.java)
+        musicFileSummaryRepository = mock(MusicFileSummaryRepository::class.java)
         userRepository = mock(UserRepository::class.java)
         storageService = mock(StorageService::class.java)
         metadataReader = mock(MetadataReader::class.java)
@@ -55,6 +57,7 @@ class MusicFileDirectUploadTest {
 
         musicFileService = MusicFileService(
             musicFileRepository = musicFileRepository,
+            musicFileSummaryRepository = musicFileSummaryRepository,
             userRepository = userRepository,
             storageService = storageService,
             metadataReader = metadataReader,

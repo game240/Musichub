@@ -39,9 +39,14 @@ export function useInfiniteMusicFiles({
     queryKey: ['music-files', 'infinite', pageSize, normalizedSearch],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      musicApi.listMusicFiles(pageParam, pageSize, 'title,asc', normalizedSearch || undefined),
-    getNextPageParam: (lastPage) =>
-      lastPage.last || lastPage.number + 1 >= lastPage.totalPages ? undefined : lastPage.number + 1,
+      musicApi.listMusicFiles(
+        pageParam,
+        pageSize,
+        'title,asc',
+        normalizedSearch || undefined,
+        pageParam === 0,
+      ),
+    getNextPageParam: (lastPage) => (lastPage.last ? undefined : lastPage.number + 1),
     placeholderData: keepPreviousData,
   });
 

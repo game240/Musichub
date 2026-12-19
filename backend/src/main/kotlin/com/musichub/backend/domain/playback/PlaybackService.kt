@@ -2,10 +2,10 @@ package com.musichub.backend.domain.playback
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
-import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileDto
-import com.musichub.backend.domain.music.MusicFileRepository
+import com.musichub.backend.domain.music.MusicFileFields
 import com.musichub.backend.domain.music.MusicFileStatus
+import com.musichub.backend.domain.music.MusicFileSummaryRepository
 import com.musichub.backend.domain.storage.StorageService
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Service
 class PlaybackService(
     private val playbackStateRepository: PlaybackStateRepository,
-    private val musicFileRepository: MusicFileRepository,
+    private val musicFileSummaryRepository: MusicFileSummaryRepository,
     private val storageService: StorageService,
     private val transactionOperations: TransactionOperations = TransactionOperations.withoutTransaction()
 ) {
@@ -45,9 +45,9 @@ class PlaybackService(
         private val SESSION_CACHE_TTL = Duration.ofDays(1)
     }
 
-    private fun toDto(file: MusicFile): MusicFileDto {
-        val artworkUrl = file.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(file, artworkUrl, includeLyrics = false)
+    private fun toDto(fields: MusicFileFields): MusicFileDto {
+        val artworkUrl = fields.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
+        return MusicFileDto.from(fields, artworkUrl)
     }
 
     private fun loadFromDatabase(userId: Long): PlaybackSessionData? {
@@ -138,7 +138,7 @@ class PlaybackService(
             )
         }
 
-        val musicFiles = musicFileRepository.findAllByIdInAndUserIdAndStatus(
+        val musicFiles = musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
             ids = allTrackIds,
             userId = userId,
             status = MusicFileStatus.ACTIVE
