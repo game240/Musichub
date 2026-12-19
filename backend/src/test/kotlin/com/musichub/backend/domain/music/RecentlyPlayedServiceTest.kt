@@ -15,6 +15,7 @@ import java.util.Optional
 class RecentlyPlayedServiceTest {
 
     private lateinit var musicFileRepository: MusicFileRepository
+    private lateinit var musicFileSummaryRepository: MusicFileSummaryRepository
     private lateinit var storageService: StorageService
 
     private lateinit var recentlyPlayedService: RecentlyPlayedService
@@ -22,10 +23,12 @@ class RecentlyPlayedServiceTest {
     @BeforeEach
     fun setUp() {
         musicFileRepository = mock(MusicFileRepository::class.java)
+        musicFileSummaryRepository = mock(MusicFileSummaryRepository::class.java)
         storageService = mock(StorageService::class.java)
 
         recentlyPlayedService = RecentlyPlayedService(
             musicFileRepository = musicFileRepository,
+            musicFileSummaryRepository = musicFileSummaryRepository,
             storageService = storageService
         )
     }
@@ -67,10 +70,9 @@ class RecentlyPlayedServiceTest {
     fun `recordPlay updates warm Caffeine cache order and trims to max 30 items`() {
         val user = User(id = 1L, providerId = "test", email = "test@example.com")
         val initialTracks = (1L..30L).map { id ->
-            MusicFile(
+            MusicFileSummary(
                 id = id,
-                user = user,
-                storageKey = "k$id",
+                userId = 1L,
                 fileName = "song$id.mp3",
                 fileSize = 1000L,
                 title = "Song $id",
@@ -79,22 +81,23 @@ class RecentlyPlayedServiceTest {
         }.reversed()
 
         given(
-            musicFileRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
+            musicFileSummaryRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE
             )
         ).willReturn(initialTracks)
 
         val newTrack = MusicFile(id = 31L, user = user, storageKey = "k31", fileName = "song31.mp3", fileSize = 1000L, title = "Song 31")
+        val newTrackSummary = MusicFileSummary(id = 31L, userId = 1L, fileName = "song31.mp3", fileSize = 1000L, title = "Song 31")
         given(musicFileRepository.findByIdAndUserId(31L, 1L)).willReturn(Optional.of(newTrack))
         given(musicFileRepository.save(any(MusicFile::class.java))).willAnswer { it.arguments[0] }
         given(
-            musicFileRepository.findAllByIdInAndUserIdAndStatus(
+            musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
                 ids = anyTrackIds(),
                 userId = eq(1L),
                 status = eqNonNull(MusicFileStatus.ACTIVE)
             )
-        ).willReturn(listOf(newTrack) + initialTracks.take(29))
+        ).willReturn(listOf(newTrackSummary) + initialTracks.take(29))
 
         // 1. Warm cache from DB
         recentlyPlayedService.getRecentlyPlayed(1L, 30)
@@ -106,41 +109,37 @@ class RecentlyPlayedServiceTest {
         val result = recentlyPlayedService.getRecentlyPlayed(1L, 30)
         assertEquals(30, result.size)
         assertEquals(31L, result[0].id)
-        verify(musicFileRepository, times(1))
+        verify(musicFileSummaryRepository, times(1))
             .findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(1L, MusicFileStatus.ACTIVE)
     }
 
     @Test
     fun `getRecentlyPlayed falls back to DB on cold start and warms Caffeine cache`() {
-        val user = User(id = 1L, providerId = "test", email = "test@example.com")
-        val track1 = MusicFile(
+        val track1 = MusicFileSummary(
             id = 50L,
-            user = user,
-            storageKey = "k50",
+            userId = 1L,
             fileName = "song50.mp3",
             fileSize = 1000L,
             title = "Song 50",
             lastPlayedAt = Instant.ofEpochMilli(1000000L)
         )
-        val track2 = MusicFile(
+        val track2 = MusicFileSummary(
             id = 60L,
-            user = user,
-            storageKey = "k60",
+            userId = 1L,
             fileName = "song60.mp3",
             fileSize = 2000L,
             title = "Song 60",
-            lyrics = "Some long lyrics",
             lastPlayedAt = Instant.ofEpochMilli(2000000L)
         )
 
         given(
-            musicFileRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
+            musicFileSummaryRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE
             )
         ).willReturn(listOf(track2, track1))
         given(
-            musicFileRepository.findAllByIdInAndUserIdAndStatus(
+            musicFileSummaryRepository.findAllByIdInAndUserIdAndStatus(
                 ids = listOf(60L, 50L),
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE
@@ -158,14 +157,14 @@ class RecentlyPlayedServiceTest {
         assertEquals(2, second.size)
         assertEquals(60L, second[0].id)
         assertEquals(50L, second[1].id)
-        verify(musicFileRepository, times(1))
+        verify(musicFileSummaryRepository, times(1))
             .findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(1L, MusicFileStatus.ACTIVE)
     }
 
     @Test
     fun `getRecentlyPlayed returns empty list when DB has no played tracks`() {
         given(
-            musicFileRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
+            musicFileSummaryRepository.findTop30ByUserIdAndStatusAndLastPlayedAtIsNotNullOrderByLastPlayedAtDesc(
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE
             )

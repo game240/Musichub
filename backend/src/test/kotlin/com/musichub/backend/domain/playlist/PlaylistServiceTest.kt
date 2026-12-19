@@ -3,6 +3,7 @@ package com.musichub.backend.domain.playlist
 import com.musichub.backend.domain.music.MusicFile
 import com.musichub.backend.domain.music.MusicFileRepository
 import com.musichub.backend.domain.music.MusicFileStatus
+import com.musichub.backend.domain.music.TagSyncStatus
 import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.User
 import com.musichub.backend.domain.user.UserRepository
@@ -13,7 +14,9 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyList
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import java.time.Instant
 import java.util.Optional
 
 class PlaylistServiceTest {
@@ -219,6 +222,66 @@ class PlaylistServiceTest {
         assertThrows(IllegalArgumentException::class.java) {
             playlistService.reorderTracks(1L, 5L, listOf(101L, 101L))
         }
+    }
+
+    @Test
+    fun `getPlaylistDetail uses summary projection and reuses signed artwork urls`() {
+        val playlist = Playlist(id = 5L, user = user, name = "Road Trip", description = "Fun")
+        val now = Instant.now()
+        val row1 = PlaylistItemSummaryRow(
+            itemId = 101L,
+            addedAt = now,
+            id = 10L,
+            fileName = "song1.mp3",
+            title = "Song 1",
+            artist = "Artist 1",
+            album = "Album 1",
+            year = 2024,
+            genre = "Pop",
+            trackNumber = 1,
+            durationMs = 120000L,
+            fileSize = 1000L,
+            artworkStorageKey = "users/1/artwork/10.jpg",
+            playCount = 2,
+            lastPlayedAt = now,
+            tagSyncStatus = TagSyncStatus.SYNCED,
+            createdAt = now
+        )
+        val row2 = PlaylistItemSummaryRow(
+            itemId = 102L,
+            addedAt = now,
+            id = 20L,
+            fileName = "song2.mp3",
+            title = "Song 2",
+            artist = "Artist 2",
+            album = "Album 2",
+            year = 2024,
+            genre = "Rock",
+            trackNumber = 2,
+            durationMs = 180000L,
+            fileSize = 2000L,
+            artworkStorageKey = "users/1/artwork/20.jpg",
+            playCount = 0,
+            lastPlayedAt = null,
+            tagSyncStatus = TagSyncStatus.SYNCED,
+            createdAt = now
+        )
+        val row3Duplicate = row1.copy(itemId = 103L)
+
+        given(playlistRepository.findByIdAndUserId(5L, 1L)).willReturn(Optional.of(playlist))
+        given(playlistItemRepository.findAllSummaryRowsByPlaylistIdAndStatusOrderByPosition(5L, MusicFileStatus.ACTIVE))
+            .willReturn(listOf(row1, row2, row3Duplicate))
+        given(storageService.generatePresignedGetUrl("users/1/artwork/10.jpg")).willReturn("https://cdn/10.jpg")
+        given(storageService.generatePresignedGetUrl("users/1/artwork/20.jpg")).willReturn("https://cdn/20.jpg")
+
+        val detail = playlistService.getPlaylistDetail(1L, 5L)
+
+        assertEquals(3, detail.trackCount)
+        assertEquals(420000L, detail.totalDurationMs)
+        assertEquals(listOf("https://cdn/10.jpg", "https://cdn/20.jpg"), detail.coverArtworkUrls)
+        assertNull(detail.items[0].track.lyrics)
+        verify(storageService, times(2)).generatePresignedGetUrl("users/1/artwork/10.jpg")
+        verify(storageService, times(1)).generatePresignedGetUrl("users/1/artwork/20.jpg")
     }
 
     @Test

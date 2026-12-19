@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.SliceImpl
 import org.springframework.data.domain.Sort
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.verify
@@ -25,6 +26,7 @@ import java.util.*
 class MusicFileServiceUpdateTest {
 
     private lateinit var musicFileRepository: MusicFileRepository
+    private lateinit var musicFileSummaryRepository: MusicFileSummaryRepository
     private lateinit var userRepository: UserRepository
     private lateinit var storageService: StorageService
     private lateinit var metadataReader: MetadataReader
@@ -49,6 +51,7 @@ class MusicFileServiceUpdateTest {
     @BeforeEach
     fun setUp() {
         musicFileRepository = mock(MusicFileRepository::class.java)
+        musicFileSummaryRepository = mock(MusicFileSummaryRepository::class.java)
         userRepository = mock(UserRepository::class.java)
         storageService = mock(StorageService::class.java)
         metadataReader = mock(MetadataReader::class.java)
@@ -56,6 +59,7 @@ class MusicFileServiceUpdateTest {
 
         musicFileService = MusicFileService(
             musicFileRepository = musicFileRepository,
+            musicFileSummaryRepository = musicFileSummaryRepository,
             userRepository = userRepository,
             storageService = storageService,
             metadataReader = metadataReader,
@@ -237,49 +241,45 @@ class MusicFileServiceUpdateTest {
 
     @Test
     fun `listMusicFiles uses Korean priority sorting when unsorted or sorted by title asc`() {
-        val user = User(id = 1L, providerId = "test", email = "test@test.com")
-        val track = MusicFile(
+        val track = MusicFileSummary(
             id = 1L,
-            user = user,
-            storageKey = "k1",
+            userId = 1L,
             fileName = "가나다.mp3",
             fileSize = 100L,
             title = "가나다"
         )
         val expectedPage = PageImpl(listOf(track))
 
-        given(musicFileRepository.findAllByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(0, 30)))
+        given(musicFileSummaryRepository.findAllByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(0, 30)))
             .willReturn(expectedPage)
 
         val resultUnsorted = musicFileService.listMusicFiles(1L, PageRequest.of(0, 30))
         assertEquals(1, resultUnsorted.totalElements)
-        verify(musicFileRepository).findAllByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(0, 30))
+        verify(musicFileSummaryRepository).findAllByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(0, 30))
 
         val resultTitleAsc = musicFileService.listMusicFiles(1L, PageRequest.of(0, 30, Sort.by("title").ascending()))
         assertEquals(1, resultTitleAsc.totalElements)
-        verify(musicFileRepository, Mockito.times(2)).findAllByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(0, 30))
+        verify(musicFileSummaryRepository, Mockito.times(2)).findAllByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(0, 30))
     }
 
     @Test
     fun `listMusicFiles delegates to standard repository method when non-title sort is specified`() {
         val pageable = PageRequest.of(0, 30, Sort.by("createdAt").descending())
-        val expectedPage = PageImpl(emptyList<MusicFile>())
+        val expectedPage = PageImpl(emptyList<MusicFileSummary>())
 
-        given(musicFileRepository.findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, pageable))
+        given(musicFileSummaryRepository.findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, pageable))
             .willReturn(expectedPage)
 
         val result = musicFileService.listMusicFiles(1L, pageable)
         assertEquals(0, result.totalElements)
-        verify(musicFileRepository).findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, pageable)
+        verify(musicFileSummaryRepository).findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, pageable)
     }
 
     @Test
     fun `listMusicFiles trims search keyword and queries search repository method`() {
-        val user = User(id = 1L, providerId = "test", email = "test@test.com")
-        val track = MusicFile(
+        val track = MusicFileSummary(
             id = 2L,
-            user = user,
-            storageKey = "k2",
+            userId = 1L,
             fileName = "밤편지.mp3",
             fileSize = 200L,
             title = "밤편지",
@@ -289,7 +289,7 @@ class MusicFileServiceUpdateTest {
         val pageable = PageRequest.of(0, 50, Sort.by("title").ascending())
 
         given(
-            musicFileRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
+            musicFileSummaryRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
                 userId = 1L,
                 search = "아이유",
                 pageable = PageRequest.of(0, 50)
@@ -298,7 +298,7 @@ class MusicFileServiceUpdateTest {
 
         val result = musicFileService.listMusicFiles(1L, pageable, "  아이유  ")
         assertEquals(1, result.totalElements)
-        verify(musicFileRepository).searchAllByUserIdAndStatusOrderByKoreanPriority(
+        verify(musicFileSummaryRepository).searchAllByUserIdAndStatusOrderByKoreanPriority(
             userId = 1L,
             search = "아이유",
             pageable = PageRequest.of(0, 50)
@@ -307,17 +307,15 @@ class MusicFileServiceUpdateTest {
 
     @Test
     fun `listAllMusicFiles uses Korean priority sorting when unsorted or sorted by title asc`() {
-        val user = User(id = 1L, providerId = "test", email = "test@test.com")
-        val track = MusicFile(
+        val track = MusicFileSummary(
             id = 3L,
-            user = user,
-            storageKey = "k3",
+            userId = 1L,
             fileName = "가나다.mp3",
             fileSize = 300L,
             title = "가나다"
         )
 
-        given(musicFileRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(1L))
+        given(musicFileSummaryRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(1L))
             .willReturn(listOf(track))
 
         val resultUnsorted = musicFileService.listAllMusicFiles(1L, Sort.unsorted())
@@ -326,16 +324,14 @@ class MusicFileServiceUpdateTest {
         val resultTitleAsc = musicFileService.listAllMusicFiles(1L, Sort.by("title").ascending())
         assertEquals(1, resultTitleAsc.size)
 
-        verify(musicFileRepository, Mockito.times(2)).findAllListByUserIdAndStatusOrderByKoreanPriority(1L)
+        verify(musicFileSummaryRepository, Mockito.times(2)).findAllListByUserIdAndStatusOrderByKoreanPriority(1L)
     }
 
     @Test
     fun `listAllMusicFiles trims search keyword and delegates non-title sort`() {
-        val user = User(id = 1L, providerId = "test", email = "test@test.com")
-        val track = MusicFile(
+        val track = MusicFileSummary(
             id = 4L,
-            user = user,
-            storageKey = "k4",
+            userId = 1L,
             fileName = "밤편지.mp3",
             fileSize = 400L,
             title = "밤편지",
@@ -343,18 +339,18 @@ class MusicFileServiceUpdateTest {
         )
         val nonTitleSort = Sort.by("createdAt").descending()
 
-        given(musicFileRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(1L, "아이유"))
+        given(musicFileSummaryRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(1L, "아이유"))
             .willReturn(listOf(track))
-        given(musicFileRepository.findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, nonTitleSort))
+        given(musicFileSummaryRepository.findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, nonTitleSort))
             .willReturn(emptyList())
 
         val searchResult = musicFileService.listAllMusicFiles(1L, Sort.by("title").ascending(), "  아이유 ")
         assertEquals(1, searchResult.size)
-        verify(musicFileRepository).searchAllListByUserIdAndStatusOrderByKoreanPriority(1L, "아이유")
+        verify(musicFileSummaryRepository).searchAllListByUserIdAndStatusOrderByKoreanPriority(1L, "아이유")
 
         val sortedResult = musicFileService.listAllMusicFiles(1L, nonTitleSort, "   ")
         assertTrue(sortedResult.isEmpty())
-        verify(musicFileRepository).findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, nonTitleSort)
+        verify(musicFileSummaryRepository).findAllByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, nonTitleSort)
     }
 
     @Test
@@ -404,13 +400,25 @@ class MusicFileServiceUpdateTest {
         verify(musicFileRepository).save(latestTrack)
     }
 
+    private fun suggestionRow(artist: String?, album: String?): ArtistAlbumSuggestion =
+        object : ArtistAlbumSuggestion {
+            override val artist: String? = artist
+            override val album: String? = album
+        }
+
     @Test
-    fun `getMetadataSuggestions returns all distinct artists and albums when artist is null or blank`() {
+    fun `getMetadataSuggestions returns all distinct artists and albums via single query when artist is null or blank`() {
         val userId = 1L
-        given(musicFileRepository.findDistinctArtistsByUserIdAndStatus(userId, MusicFileStatus.ACTIVE))
-            .willReturn(listOf("IU", "NewJeans", "Taeyeon"))
-        given(musicFileRepository.findDistinctAlbumsByUserIdAndStatus(userId, MusicFileStatus.ACTIVE))
-            .willReturn(listOf("Get Up", "INVU", "LILAC", "Palette"))
+        given(musicFileRepository.findDistinctArtistAndAlbumSuggestions(userId, MusicFileStatus.ACTIVE))
+            .willReturn(
+                listOf(
+                    suggestionRow("Taeyeon", "INVU"),
+                    suggestionRow("IU", "LILAC"),
+                    suggestionRow("IU", "Palette"),
+                    suggestionRow("NewJeans", "Get Up"),
+                    suggestionRow("IU", "LILAC")
+                )
+            )
 
         val result = musicFileService.getMetadataSuggestions(userId, null)
 
@@ -419,25 +427,30 @@ class MusicFileServiceUpdateTest {
 
         val blankResult = musicFileService.getMetadataSuggestions(userId, "   ")
         assertEquals(listOf("Get Up", "INVU", "LILAC", "Palette"), blankResult.albums)
+        verify(musicFileRepository, Mockito.times(2)).findDistinctArtistAndAlbumSuggestions(userId, MusicFileStatus.ACTIVE)
     }
 
     @Test
-    fun `getMetadataSuggestions prioritizes artist albums when artist is provided`() {
+    fun `getMetadataSuggestions prioritizes artist albums in single query when artist is provided`() {
         val userId = 1L
-        val artist = "IU"
-        given(musicFileRepository.findDistinctArtistsByUserIdAndStatus(userId, MusicFileStatus.ACTIVE))
-            .willReturn(listOf("IU", "NewJeans", "Taeyeon"))
-        given(musicFileRepository.findDistinctAlbumsByUserIdAndArtistAndStatus(userId, "IU", MusicFileStatus.ACTIVE))
-            .willReturn(listOf("LILAC", "Palette"))
-        given(musicFileRepository.findDistinctAlbumsByUserIdAndStatus(userId, MusicFileStatus.ACTIVE))
-            .willReturn(listOf("Get Up", "INVU", "LILAC", "Palette"))
+        given(musicFileRepository.findDistinctArtistAndAlbumSuggestions(userId, MusicFileStatus.ACTIVE))
+            .willReturn(
+                listOf(
+                    suggestionRow("NewJeans", "Get Up"),
+                    suggestionRow("IU", "Palette"),
+                    suggestionRow("Taeyeon", "INVU"),
+                    suggestionRow("IU", "LILAC"),
+                    suggestionRow("Other", "Palette"),
+                    suggestionRow(null, "OST")
+                )
+            )
 
-        val result = musicFileService.getMetadataSuggestions(userId, artist)
+        val result = musicFileService.getMetadataSuggestions(userId, "  iu  ")
 
-        assertEquals(listOf("IU", "NewJeans", "Taeyeon"), result.artists)
-        assertEquals("LILAC", result.albums[0])
-        // Artist's albums ("LILAC", "Palette") should appear first, followed by others ("Get Up", "INVU")
-        assertEquals(listOf("LILAC", "Palette", "Get Up", "INVU"), result.albums)
+        assertEquals(listOf("IU", "NewJeans", "Other", "Taeyeon"), result.artists)
+        // Artist's albums ("LILAC", "Palette") should appear first without duplicates, followed by others
+        assertEquals(listOf("LILAC", "Palette", "Get Up", "INVU", "OST"), result.albums)
+        verify(musicFileRepository, Mockito.times(1)).findDistinctArtistAndAlbumSuggestions(userId, MusicFileStatus.ACTIVE)
     }
 
     @Test
@@ -510,5 +523,61 @@ class MusicFileServiceUpdateTest {
 
         assertNull(listDto.lyrics)
         assertEquals("Secret Lyrics", detailDto.lyrics)
+    }
+
+    @Test
+    fun `listMusicFilesSlice skips count queries across Korean priority, search, and custom sort`() {
+        val track = MusicFileSummary(
+            id = 500L,
+            userId = 1L,
+            fileName = "밤편지.mp3",
+            fileSize = 500L,
+            title = "밤편지"
+        )
+        val expectedSlice = SliceImpl(listOf(track), PageRequest.of(1, 50), true)
+
+        given(musicFileSummaryRepository.findSliceByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(1, 50)))
+            .willReturn(expectedSlice)
+        given(musicFileSummaryRepository.searchSliceByUserIdAndStatusOrderByKoreanPriority(1L, "밤편지", PageRequest.of(1, 50)))
+            .willReturn(expectedSlice)
+        val customPageable = PageRequest.of(1, 50, Sort.by("createdAt").descending())
+        given(musicFileSummaryRepository.queryByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, customPageable))
+            .willReturn(SliceImpl(emptyList(), customPageable, false))
+
+        val defaultSlice = musicFileService.listMusicFilesSlice(1L, PageRequest.of(1, 50, Sort.by("title").ascending()))
+        assertTrue(defaultSlice.hasNext())
+        verify(musicFileSummaryRepository).findSliceByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(1, 50))
+
+        val searchSlice = musicFileService.listMusicFilesSlice(1L, PageRequest.of(1, 50), "  밤편지  ")
+        assertTrue(searchSlice.hasNext())
+        verify(musicFileSummaryRepository).searchSliceByUserIdAndStatusOrderByKoreanPriority(1L, "밤편지", PageRequest.of(1, 50))
+
+        val customSlice = musicFileService.listMusicFilesSlice(1L, customPageable)
+        assertFalse(customSlice.hasNext())
+        verify(musicFileSummaryRepository).queryByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, customPageable)
+    }
+
+    @Test
+    fun `MusicFile refreshSortKeys classifies Korean, English, digit, and other prefixes and updates on metadata edit`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+
+        val korean = MusicFile(user = user, storageKey = "s1", fileName = "a.mp3", fileSize = 1L, title = "  가나다")
+        val english = MusicFile(user = user, storageKey = "s2", fileName = "b.mp3", fileSize = 1L, title = "  Apple")
+        val digit = MusicFile(user = user, storageKey = "s3", fileName = "c.mp3", fileSize = 1L, title = "100%")
+        val symbol = MusicFile(user = user, storageKey = "s4", fileName = "#tag.mp3", fileSize = 1L, title = null)
+
+        assertEquals(1.toShort(), korean.sortBucket)
+        assertEquals("가나다", korean.sortKey)
+        assertEquals(2.toShort(), english.sortBucket)
+        assertEquals("apple", english.sortKey)
+        assertEquals(3.toShort(), digit.sortBucket)
+        assertEquals("100%", digit.sortKey)
+        assertEquals(4.toShort(), symbol.sortBucket)
+        assertEquals("#tag.mp3", symbol.sortKey)
+
+        given(musicFileRepository.findByIdAndUserId(501L, 1L)).willReturn(Optional.of(english))
+        val updated = musicFileService.updateMetadata(1L, 501L, UpdateMusicMetadataRequest(title = "다람쥐"))
+        assertEquals(1.toShort(), updated.sortBucket)
+        assertEquals("다람쥐", updated.sortKey)
     }
 }

@@ -3,6 +3,7 @@ package com.musichub.backend.domain.music
 import com.musichub.backend.domain.user.User
 import jakarta.persistence.*
 import java.time.Instant
+import java.util.Locale
 
 enum class MusicFileStatus {
     ACTIVE,
@@ -17,12 +18,30 @@ enum class TagSyncStatus {
     FAILED
 }
 
+interface MusicFileFields {
+    val id: Long
+    val fileName: String
+    val title: String?
+    val artist: String?
+    val album: String?
+    val year: Int?
+    val genre: String?
+    val trackNumber: Int?
+    val durationMs: Long?
+    val fileSize: Long
+    val artworkStorageKey: String?
+    val playCount: Int
+    val lastPlayedAt: Instant?
+    val tagSyncStatus: TagSyncStatus
+    val createdAt: Instant
+}
+
 @Entity
 @Table(name = "music_file")
 class MusicFile(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Long = 0,
+    override val id: Long = 0,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
@@ -32,48 +51,48 @@ class MusicFile(
     var storageKey: String,
 
     @Column(name = "file_name", nullable = false, length = 500)
-    var fileName: String,
+    override var fileName: String,
 
     @Column(name = "mime_type", nullable = false, length = 100)
     var mimeType: String = "audio/mpeg",
 
     @Column(name = "file_size", nullable = false)
-    var fileSize: Long,
+    override var fileSize: Long,
 
     // ID3 / Vorbis Metadata
     @Column(length = 500)
-    var title: String? = null,
+    override var title: String? = null,
 
     @Column(length = 500)
-    var artist: String? = null,
+    override var artist: String? = null,
 
     @Column(length = 500)
-    var album: String? = null,
+    override var album: String? = null,
 
-    var year: Int? = null,
+    override var year: Int? = null,
 
     @Column(length = 255)
-    var genre: String? = null,
+    override var genre: String? = null,
 
     @Column(name = "track_number")
-    var trackNumber: Int? = null,
+    override var trackNumber: Int? = null,
 
     @Column(name = "duration_ms")
-    var durationMs: Long? = null,
+    override var durationMs: Long? = null,
 
     // Lyrics & Playback Stats
     @Column(columnDefinition = "TEXT")
     var lyrics: String? = null,
 
     @Column(name = "play_count", nullable = false)
-    var playCount: Int = 0,
+    override var playCount: Int = 0,
 
     @Column(name = "last_played_at")
-    var lastPlayedAt: Instant? = null,
+    override var lastPlayedAt: Instant? = null,
 
     // Album Artwork
     @Column(name = "artwork_storage_key", length = 500)
-    var artworkStorageKey: String? = null,
+    override var artworkStorageKey: String? = null,
 
     @Column(name = "artwork_mime_type", length = 64)
     var artworkMimeType: String? = null,
@@ -84,14 +103,39 @@ class MusicFile(
 
     @Enumerated(EnumType.STRING)
     @Column(name = "tag_sync_status", nullable = false, length = 32)
-    var tagSyncStatus: TagSyncStatus = TagSyncStatus.SYNCED,
+    override var tagSyncStatus: TagSyncStatus = TagSyncStatus.SYNCED,
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
+    override val createdAt: Instant = Instant.now(),
 
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant = Instant.now()
-) {
+    var updatedAt: Instant = Instant.now(),
+
+    @Column(name = "sort_bucket", nullable = false)
+    var sortBucket: Short = 4,
+
+    @Column(name = "sort_key", nullable = false, length = 500)
+    var sortKey: String = ""
+) : MusicFileFields {
+    init {
+        refreshSortKeys()
+    }
+
+    @PrePersist
+    @PreUpdate
+    fun refreshSortKeys() {
+        val candidate = (title ?: fileName).trim()
+        val firstChar = candidate.firstOrNull()
+        this.sortBucket = when {
+            firstChar == null -> 4
+            firstChar in '가'..'힣' || firstChar in 'ㄱ'..'ㅎ' -> 1
+            firstChar in 'a'..'z' || firstChar in 'A'..'Z' -> 2
+            firstChar in '0'..'9' -> 3
+            else -> 4
+        }
+        this.sortKey = candidate.lowercase(Locale.ROOT).take(500)
+    }
+
     fun updateMetadata(
         title: String?,
         artist: String?,
@@ -117,6 +161,7 @@ class MusicFile(
             this.artworkMimeType = artworkMimeType
         }
         this.updatedAt = Instant.now()
+        refreshSortKeys()
     }
 
     fun incrementPlayCount() {

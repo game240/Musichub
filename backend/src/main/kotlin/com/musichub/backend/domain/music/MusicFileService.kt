@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -62,6 +63,7 @@ data class MetadataSuggestionsDto(
 @Service
 class MusicFileService(
     private val musicFileRepository: MusicFileRepository,
+    private val musicFileSummaryRepository: MusicFileSummaryRepository,
     private val userRepository: UserRepository,
     private val storageService: StorageService,
     private val metadataReader: MetadataReader,
@@ -404,6 +406,11 @@ class MusicFileService(
         return MusicFileDto.from(musicFile, artworkUrl, includeLyrics)
     }
 
+    fun toDto(fields: MusicFileFields): MusicFileDto {
+        val artworkUrl = fields.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
+        return MusicFileDto.from(fields, artworkUrl)
+    }
+
     @Transactional(readOnly = true)
     fun getLibrarySummary(userId: Long): LibrarySummaryDto {
         val totalTrackCount = musicFileRepository.countByUserIdAndStatus(userId, MusicFileStatus.ACTIVE)
@@ -424,38 +431,68 @@ class MusicFileService(
         return sort.isUnsorted || (titleOrder != null && titleOrder.direction == Sort.Direction.ASC)
     }
 
-    @Transactional(readOnly = true)
-    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFile> {
+    private inline fun <T> queryLibrary(
+        pageable: Pageable,
+        search: String?,
+        crossinline onSearch: (String, Pageable) -> T,
+        crossinline onKoreanDefault: (Pageable) -> T,
+        crossinline onCustomSort: (Pageable) -> T
+    ): T {
         val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
-
         return if (normalizedSearch != null) {
-            val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
-            musicFileRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
-                userId = userId,
-                search = normalizedSearch,
-                pageable = unsortedPageable
-            )
+            onSearch(normalizedSearch, PageRequest.of(pageable.pageNumber, pageable.pageSize))
         } else if (isDefaultOrTitleSort(pageable.sort)) {
-            val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
-            musicFileRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, unsortedPageable)
+            onKoreanDefault(PageRequest.of(pageable.pageNumber, pageable.pageSize))
         } else {
-            musicFileRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, pageable)
+            onCustomSort(pageable)
         }
     }
 
     @Transactional(readOnly = true)
-    fun listAllMusicFiles(userId: Long, sort: Sort, search: String? = null): List<MusicFile> {
+    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFileSummary> =
+        queryLibrary(
+            pageable = pageable,
+            search = search,
+            onSearch = { keyword, p ->
+                musicFileSummaryRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(userId, keyword, p)
+            },
+            onKoreanDefault = { p ->
+                musicFileSummaryRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, p)
+            },
+            onCustomSort = { p ->
+                musicFileSummaryRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, p)
+            }
+        )
+
+    @Transactional(readOnly = true)
+    fun listMusicFilesSlice(userId: Long, pageable: Pageable, search: String? = null): Slice<MusicFileSummary> =
+        queryLibrary(
+            pageable = pageable,
+            search = search,
+            onSearch = { keyword, p ->
+                musicFileSummaryRepository.searchSliceByUserIdAndStatusOrderByKoreanPriority(userId, keyword, p)
+            },
+            onKoreanDefault = { p ->
+                musicFileSummaryRepository.findSliceByUserIdAndStatusOrderByKoreanPriority(userId, p)
+            },
+            onCustomSort = { p ->
+                musicFileSummaryRepository.queryByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, p)
+            }
+        )
+
+    @Transactional(readOnly = true)
+    fun listAllMusicFiles(userId: Long, sort: Sort, search: String? = null): List<MusicFileSummary> {
         val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
 
         return if (normalizedSearch != null) {
-            musicFileRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(
+            musicFileSummaryRepository.searchAllListByUserIdAndStatusOrderByKoreanPriority(
                 userId = userId,
                 search = normalizedSearch
             )
         } else if (isDefaultOrTitleSort(sort)) {
-            musicFileRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(userId)
+            musicFileSummaryRepository.findAllListByUserIdAndStatusOrderByKoreanPriority(userId)
         } else {
-            musicFileRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, sort)
+            musicFileSummaryRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, sort)
         }
     }
 
@@ -499,6 +536,7 @@ class MusicFileService(
         }
         musicFile.tagSyncStatus = TagSyncStatus.SYNCING
         musicFile.updatedAt = java.time.Instant.now()
+        musicFile.refreshSortKeys()
 
         // 2. 무거운 작업(R2 파일 다운로드 -> Jaudiotagger 태그 재작성 -> R2 재업로드)은 DB 커밋 완료 후 백그라운드 비동기로 실행
         val tagRewriteRequest = if (request.lyrics == null) {
@@ -630,16 +668,36 @@ class MusicFileService(
      */
     @Transactional(readOnly = true)
     fun getMetadataSuggestions(userId: Long, artist: String?): MetadataSuggestionsDto {
-        val artists = musicFileRepository.findDistinctArtistsByUserIdAndStatus(userId)
-        val albums = if (!artist.isNullOrBlank()) {
-            val artistAlbums = musicFileRepository.findDistinctAlbumsByUserIdAndArtistAndStatus(userId, artist.trim())
-            val allAlbums = musicFileRepository.findDistinctAlbumsByUserIdAndStatus(userId)
-            val remaining = allAlbums.filter { it !in artistAlbums }
-            artistAlbums + remaining
-        } else {
-            musicFileRepository.findDistinctAlbumsByUserIdAndStatus(userId)
+        val rows = musicFileRepository.findDistinctArtistAndAlbumSuggestions(userId)
+        val normalizedTargetArtist = artist?.trim()?.takeIf { it.isNotEmpty() }
+
+        val artistSet = TreeSet<String>()
+        val matchedAlbumSet = TreeSet<String>()
+        val otherAlbumSet = TreeSet<String>()
+
+        for (row in rows) {
+            val rowArtist = row.artist?.trim()?.takeIf { it.isNotEmpty() }
+            val rowAlbum = row.album?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (rowArtist != null) {
+                artistSet.add(rowArtist)
+            }
+            if (rowAlbum != null) {
+                if (normalizedTargetArtist != null && rowArtist != null && rowArtist.equals(normalizedTargetArtist, ignoreCase = true)) {
+                    matchedAlbumSet.add(rowAlbum)
+                } else {
+                    otherAlbumSet.add(rowAlbum)
+                }
+            }
         }
-        return MetadataSuggestionsDto(artists = artists, albums = albums)
+
+        val albums = if (matchedAlbumSet.isEmpty()) {
+            otherAlbumSet.toList()
+        } else {
+            matchedAlbumSet.toList() + otherAlbumSet.filter { it !in matchedAlbumSet }
+        }
+
+        return MetadataSuggestionsDto(artists = artistSet.toList(), albums = albums)
     }
 
     private fun validateStorageQuotas(userId: Long, incomingBytes: Long) {

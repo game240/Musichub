@@ -7,8 +7,8 @@ import type {
   DownloadUrlResult,
   LibrarySummaryDto,
   MusicFileDto,
-  Page,
   PlayUrlResult,
+  Slice,
   UploadInitResult,
 } from '../types/music';
 
@@ -70,14 +70,16 @@ export const musicApi = {
     size: number = 50,
     sort: string = 'title,asc',
     search?: string,
-  ): Promise<Page<MusicFileDto>> {
+    includeTotal: boolean = true,
+  ): Promise<Slice<MusicFileDto>> {
     const trimmedSearch = search?.trim();
-    const response = await apiClient.get<Page<MusicFileDto>>('/music-files', {
+    const response = await apiClient.get<Slice<MusicFileDto>>('/music-files', {
       params: {
         page,
         size,
         sort,
         ...(trimmedSearch ? { search: trimmedSearch } : {}),
+        ...(includeTotal ? {} : { includeTotal: false }),
       },
     });
     return response.data;

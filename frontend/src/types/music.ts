@@ -57,13 +57,18 @@ export interface BatchDownloadTicketResponse {
   totalBytes: number;
 }
 
-export interface Page<T> {
+export interface Slice<T> {
   content: T[];
-  totalElements: number;
-  totalPages: number;
   size: number;
   number: number;
   first: boolean;
   last: boolean;
   empty: boolean;
+  totalElements?: number;
+  totalPages?: number;
+}
+
+export interface Page<T> extends Slice<T> {
+  totalElements: number;
+  totalPages: number;
 }

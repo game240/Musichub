@@ -18,6 +18,7 @@ import java.util.*
 class MusicFileDownloadTest {
 
     private lateinit var musicFileRepository: MusicFileRepository
+    private lateinit var musicFileSummaryRepository: MusicFileSummaryRepository
     private lateinit var userRepository: UserRepository
     private lateinit var storageService: StorageService
     private lateinit var metadataReader: MetadataReader
@@ -34,6 +35,7 @@ class MusicFileDownloadTest {
     @BeforeEach
     fun setUp() {
         musicFileRepository = mock(MusicFileRepository::class.java)
+        musicFileSummaryRepository = mock(MusicFileSummaryRepository::class.java)
         userRepository = mock(UserRepository::class.java)
         storageService = mock(StorageService::class.java)
         metadataReader = mock(MetadataReader::class.java)
@@ -41,6 +43,7 @@ class MusicFileDownloadTest {
 
         musicFileService = MusicFileService(
             musicFileRepository = musicFileRepository,
+            musicFileSummaryRepository = musicFileSummaryRepository,
             userRepository = userRepository,
             storageService = storageService,
             metadataReader = metadataReader,

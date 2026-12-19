@@ -380,7 +380,7 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
             <TrackArtwork
               trackId={resolvedTrack.id}
               hasArtwork={resolvedTrack.hasArtwork}
-              artworkUrl={artworkSrc ?? undefined}
+              artworkUrl={artworkSrc}
               title={resolvedTrack.title}
               size="lg"
               className="w-56 h-56 lg:w-64 lg:h-64 rounded-2xl shadow-2xl border-white/12"
