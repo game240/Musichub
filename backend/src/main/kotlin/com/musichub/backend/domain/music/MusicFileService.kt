@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -430,24 +431,54 @@ class MusicFileService(
         return sort.isUnsorted || (titleOrder != null && titleOrder.direction == Sort.Direction.ASC)
     }
 
-    @Transactional(readOnly = true)
-    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFileSummary> {
+    private inline fun <T> queryLibrary(
+        pageable: Pageable,
+        search: String?,
+        crossinline onSearch: (String, Pageable) -> T,
+        crossinline onKoreanDefault: (Pageable) -> T,
+        crossinline onCustomSort: (Pageable) -> T
+    ): T {
         val normalizedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
-
         return if (normalizedSearch != null) {
-            val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
-            musicFileSummaryRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(
-                userId = userId,
-                search = normalizedSearch,
-                pageable = unsortedPageable
-            )
+            onSearch(normalizedSearch, PageRequest.of(pageable.pageNumber, pageable.pageSize))
         } else if (isDefaultOrTitleSort(pageable.sort)) {
-            val unsortedPageable = PageRequest.of(pageable.pageNumber, pageable.pageSize)
-            musicFileSummaryRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, unsortedPageable)
+            onKoreanDefault(PageRequest.of(pageable.pageNumber, pageable.pageSize))
         } else {
-            musicFileSummaryRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, pageable)
+            onCustomSort(pageable)
         }
     }
+
+    @Transactional(readOnly = true)
+    fun listMusicFiles(userId: Long, pageable: Pageable, search: String? = null): Page<MusicFileSummary> =
+        queryLibrary(
+            pageable = pageable,
+            search = search,
+            onSearch = { keyword, p ->
+                musicFileSummaryRepository.searchAllByUserIdAndStatusOrderByKoreanPriority(userId, keyword, p)
+            },
+            onKoreanDefault = { p ->
+                musicFileSummaryRepository.findAllByUserIdAndStatusOrderByKoreanPriority(userId, p)
+            },
+            onCustomSort = { p ->
+                musicFileSummaryRepository.findAllByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, p)
+            }
+        )
+
+    @Transactional(readOnly = true)
+    fun listMusicFilesSlice(userId: Long, pageable: Pageable, search: String? = null): Slice<MusicFileSummary> =
+        queryLibrary(
+            pageable = pageable,
+            search = search,
+            onSearch = { keyword, p ->
+                musicFileSummaryRepository.searchSliceByUserIdAndStatusOrderByKoreanPriority(userId, keyword, p)
+            },
+            onKoreanDefault = { p ->
+                musicFileSummaryRepository.findSliceByUserIdAndStatusOrderByKoreanPriority(userId, p)
+            },
+            onCustomSort = { p ->
+                musicFileSummaryRepository.queryByUserIdAndStatus(userId, MusicFileStatus.ACTIVE, p)
+            }
+        )
 
     @Transactional(readOnly = true)
     fun listAllMusicFiles(userId: Long, sort: Sort, search: String? = null): List<MusicFileSummary> {
@@ -505,6 +536,7 @@ class MusicFileService(
         }
         musicFile.tagSyncStatus = TagSyncStatus.SYNCING
         musicFile.updatedAt = java.time.Instant.now()
+        musicFile.refreshSortKeys()
 
         // 2. 무거운 작업(R2 파일 다운로드 -> Jaudiotagger 태그 재작성 -> R2 재업로드)은 DB 커밋 완료 후 백그라운드 비동기로 실행
         val tagRewriteRequest = if (request.lyrics == null) {

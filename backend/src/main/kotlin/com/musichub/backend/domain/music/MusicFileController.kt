@@ -6,8 +6,8 @@ import com.musichub.backend.global.security.UserPrincipal
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotEmpty
-import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
 import org.springframework.data.web.SortDefault
@@ -195,11 +195,15 @@ class MusicFileController(
     fun listMusicFiles(
         @AuthenticationPrincipal user: UserPrincipal,
         @PageableDefault(size = 30, sort = ["title"], direction = Sort.Direction.ASC) pageable: Pageable,
-        @RequestParam(required = false) search: String? = null
-    ): ResponseEntity<Page<MusicFileDto>> {
-        val page = musicFileService.listMusicFiles(user.id, pageable, search)
-            .map { musicFileService.toDto(it) }
-        return ResponseEntity.ok(page)
+        @RequestParam(required = false) search: String? = null,
+        @RequestParam(defaultValue = "true") includeTotal: Boolean = true
+    ): ResponseEntity<Slice<MusicFileDto>> {
+        val slice = if (includeTotal) {
+            musicFileService.listMusicFiles(user.id, pageable, search)
+        } else {
+            musicFileService.listMusicFilesSlice(user.id, pageable, search)
+        }
+        return ResponseEntity.ok(slice.map { musicFileService.toDto(it) })
     }
 
     @GetMapping("/all")

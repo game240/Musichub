@@ -26,19 +26,18 @@ Design spec: [2026-12-19-get-query-optimization-design.md](../specs/2026-12-19-g
 
 ## Phase 2 — Infinite Scroll `COUNT(*)` Avoidance & Indexed Sort/Search
 
-- [ ] Skip `COUNT(*)` on infinite-scroll pages `>= 1`:
-  - [ ] Add `Slice<MusicFileListRow>` variants in `MusicFileRepository.kt` for Korean-priority list/search and `Sort`-based queries
-  - [ ] Add `@RequestParam(defaultValue = "true") includeTotal: Boolean` to `MusicFileController.listMusicFiles` and handle `includeTotal = false` in `MusicFileService.listMusicFiles`
-  - [ ] Update `frontend/src/api/musicApi.ts` (`listMusicFiles` `includeTotal` param) and `frontend/src/utils/useInfiniteMusicFiles.ts` (`includeTotal: pageParam === 0`, `getNextPageParam` checking `lastPage.last`)
-  - [ ] Add unit tests covering `includeTotal = true` (Page) vs `includeTotal = false` (Slice without count query)
-- [ ] Add materialized sort keys and index (`V12`):
-  - [ ] Add `sortBucket` and `sortKey` fields + `refreshSortKeys()` (`@PrePersist` / `@PreUpdate`) to `MusicFile.kt` (matching `^[가-힣ㄱ-ㅎ]`, `^[A-Za-z]`, `^[0-9]`, else `4`, and `LOWER(TRIM(COALESCE(title, file_name)))`)
-  - [ ] Verify all `MusicFile` creation/update paths (`MusicFileService.kt`, `AudioEditorService.kt`) trigger or refresh `sortBucket` / `sortKey`
-  - [ ] Create `backend/src/main/resources/db/migration/V12__add_music_file_sort_and_search_indexes.sql` with `sort_bucket`, `sort_key` backfill and partial index `idx_music_file_user_korean_sort`
-  - [ ] Confirm `pg_trgm` support on target PostgreSQL before adding GIN trigram search index (or document fallback if extension creation is restricted)
-  - [ ] Update `MusicFileRepository.kt` native/JPQL Korean-priority queries to `ORDER BY sort_bucket ASC, sort_key ASC, id ASC`
+- [x] Skip `COUNT(*)` on infinite-scroll pages `>= 1`:
+  - [x] Add `Slice<MusicFileSummary>` variants in `MusicFileSummaryRepository.kt` for Korean-priority list/search and `Pageable`-based queries (`queryByUserIdAndStatus`)
+  - [x] Add `@RequestParam(defaultValue = "true") includeTotal: Boolean` to `MusicFileController.listMusicFiles` and handle `includeTotal = false` via `MusicFileService.listMusicFilesSlice`
+  - [x] Update `frontend/src/types/music.ts` (`Slice<T>`), `frontend/src/api/musicApi.ts` (`listMusicFiles` `includeTotal` param), and `frontend/src/utils/useInfiniteMusicFiles.ts` (`pageParam === 0`, `getNextPageParam` checking `lastPage.last`)
+  - [x] Add unit tests in `MusicFileServiceUpdateTest.kt` covering `listMusicFilesSlice` (Korean priority, search, custom sort)
+- [x] Add materialized sort keys and index (`V12`):
+  - [x] Add `sortBucket` and `sortKey` fields + `refreshSortKeys()` (`init` / `@PrePersist` / `@PreUpdate`) to `MusicFile.kt` (matching `^[가-힣ㄱ-ㅎ]`, `^[A-Za-z]`, `^[0-9]`, else `4`, and `LOWER(TRIM(COALESCE(title, file_name)))`)
+  - [x] Verify all `MusicFile` creation/update paths (`MusicFile.init`, `updateMetadata`, `@PrePersist`/`@PreUpdate`) refresh `sortBucket` / `sortKey`
+  - [x] Create `backend/src/main/resources/db/migration/V12__add_music_file_sort_and_search_indexes.sql` with `sort_bucket`, `sort_key` backfill and partial index `idx_music_file_user_korean_sort` (leaving `pg_trgm` as optional DBA step to avoid extension privilege failures)
+  - [x] Update `MusicFileSummaryRepository.kt` native Korean-priority queries to `ORDER BY sort_bucket ASC, sort_key ASC, id ASC`
 - [ ] Verify Phase 2 end-to-end:
-  - [ ] Run `EXPLAIN ANALYZE` on representative PostgreSQL data to confirm `idx_music_file_user_korean_sort` index usage and absence of `Sort` / `COUNT(*)` on `page >= 1`
-  - [ ] Backend: `cd backend && ./gradlew test`
-  - [ ] Frontend: `cd frontend && npm run lint && npm run build`
+  - [ ] Run `EXPLAIN ANALYZE` on representative PostgreSQL data after Flyway `V12` migration to confirm `idx_music_file_user_korean_sort` index usage and absence of `Sort` / `COUNT(*)` on `page >= 1`
+  - [x] Backend: `cd backend && JAVA_HOME=/home/ubuntu/apps/jdk21 bash gradlew test --rerun-tasks`
+  - [x] Frontend: `cd frontend && npm run lint && npx prettier --check src/types/music.ts src/api/musicApi.ts src/utils/useInfiniteMusicFiles.ts && npm run build`
 - [ ] Propose commit message and obtain approval before committing/merging into `dev`

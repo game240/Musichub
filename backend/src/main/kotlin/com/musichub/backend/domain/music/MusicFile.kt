@@ -3,6 +3,7 @@ package com.musichub.backend.domain.music
 import com.musichub.backend.domain.user.User
 import jakarta.persistence.*
 import java.time.Instant
+import java.util.Locale
 
 enum class MusicFileStatus {
     ACTIVE,
@@ -108,8 +109,33 @@ class MusicFile(
     override val createdAt: Instant = Instant.now(),
 
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant = Instant.now()
+    var updatedAt: Instant = Instant.now(),
+
+    @Column(name = "sort_bucket", nullable = false)
+    var sortBucket: Short = 4,
+
+    @Column(name = "sort_key", nullable = false, length = 500)
+    var sortKey: String = ""
 ) : MusicFileFields {
+    init {
+        refreshSortKeys()
+    }
+
+    @PrePersist
+    @PreUpdate
+    fun refreshSortKeys() {
+        val candidate = (title ?: fileName).trim()
+        val firstChar = candidate.firstOrNull()
+        this.sortBucket = when {
+            firstChar == null -> 4
+            firstChar in '가'..'힣' || firstChar in 'ㄱ'..'ㅎ' -> 1
+            firstChar in 'a'..'z' || firstChar in 'A'..'Z' -> 2
+            firstChar in '0'..'9' -> 3
+            else -> 4
+        }
+        this.sortKey = candidate.lowercase(Locale.ROOT).take(500)
+    }
+
     fun updateMetadata(
         title: String?,
         artist: String?,
@@ -135,6 +161,7 @@ class MusicFile(
             this.artworkMimeType = artworkMimeType
         }
         this.updatedAt = Instant.now()
+        refreshSortKeys()
     }
 
     fun incrementPlayCount() {

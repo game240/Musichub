@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.SliceImpl
 import org.springframework.data.domain.Sort
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.verify
@@ -522,5 +523,61 @@ class MusicFileServiceUpdateTest {
 
         assertNull(listDto.lyrics)
         assertEquals("Secret Lyrics", detailDto.lyrics)
+    }
+
+    @Test
+    fun `listMusicFilesSlice skips count queries across Korean priority, search, and custom sort`() {
+        val track = MusicFileSummary(
+            id = 500L,
+            userId = 1L,
+            fileName = "밤편지.mp3",
+            fileSize = 500L,
+            title = "밤편지"
+        )
+        val expectedSlice = SliceImpl(listOf(track), PageRequest.of(1, 50), true)
+
+        given(musicFileSummaryRepository.findSliceByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(1, 50)))
+            .willReturn(expectedSlice)
+        given(musicFileSummaryRepository.searchSliceByUserIdAndStatusOrderByKoreanPriority(1L, "밤편지", PageRequest.of(1, 50)))
+            .willReturn(expectedSlice)
+        val customPageable = PageRequest.of(1, 50, Sort.by("createdAt").descending())
+        given(musicFileSummaryRepository.queryByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, customPageable))
+            .willReturn(SliceImpl(emptyList(), customPageable, false))
+
+        val defaultSlice = musicFileService.listMusicFilesSlice(1L, PageRequest.of(1, 50, Sort.by("title").ascending()))
+        assertTrue(defaultSlice.hasNext())
+        verify(musicFileSummaryRepository).findSliceByUserIdAndStatusOrderByKoreanPriority(1L, PageRequest.of(1, 50))
+
+        val searchSlice = musicFileService.listMusicFilesSlice(1L, PageRequest.of(1, 50), "  밤편지  ")
+        assertTrue(searchSlice.hasNext())
+        verify(musicFileSummaryRepository).searchSliceByUserIdAndStatusOrderByKoreanPriority(1L, "밤편지", PageRequest.of(1, 50))
+
+        val customSlice = musicFileService.listMusicFilesSlice(1L, customPageable)
+        assertFalse(customSlice.hasNext())
+        verify(musicFileSummaryRepository).queryByUserIdAndStatus(1L, MusicFileStatus.ACTIVE, customPageable)
+    }
+
+    @Test
+    fun `MusicFile refreshSortKeys classifies Korean, English, digit, and other prefixes and updates on metadata edit`() {
+        val user = User(id = 1L, providerId = "test", email = "test@test.com")
+
+        val korean = MusicFile(user = user, storageKey = "s1", fileName = "a.mp3", fileSize = 1L, title = "  가나다")
+        val english = MusicFile(user = user, storageKey = "s2", fileName = "b.mp3", fileSize = 1L, title = "  Apple")
+        val digit = MusicFile(user = user, storageKey = "s3", fileName = "c.mp3", fileSize = 1L, title = "100%")
+        val symbol = MusicFile(user = user, storageKey = "s4", fileName = "#tag.mp3", fileSize = 1L, title = null)
+
+        assertEquals(1.toShort(), korean.sortBucket)
+        assertEquals("가나다", korean.sortKey)
+        assertEquals(2.toShort(), english.sortBucket)
+        assertEquals("apple", english.sortKey)
+        assertEquals(3.toShort(), digit.sortBucket)
+        assertEquals("100%", digit.sortKey)
+        assertEquals(4.toShort(), symbol.sortBucket)
+        assertEquals("#tag.mp3", symbol.sortKey)
+
+        given(musicFileRepository.findByIdAndUserId(501L, 1L)).willReturn(Optional.of(english))
+        val updated = musicFileService.updateMetadata(1L, 501L, UpdateMusicMetadataRequest(title = "다람쥐"))
+        assertEquals(1.toShort(), updated.sortBucket)
+        assertEquals("다람쥐", updated.sortKey)
     }
 }

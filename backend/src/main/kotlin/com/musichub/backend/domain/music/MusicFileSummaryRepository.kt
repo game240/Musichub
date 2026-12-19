@@ -2,6 +2,7 @@ package com.musichub.backend.domain.music
 
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.domain.Sort
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
@@ -18,6 +19,12 @@ interface MusicFileSummaryRepository : JpaRepository<MusicFileSummary, Long> {
         status: MusicFileStatus,
         pageable: Pageable
     ): Page<MusicFileSummary>
+
+    fun queryByUserIdAndStatus(
+        userId: Long,
+        status: MusicFileStatus,
+        pageable: Pageable
+    ): Slice<MusicFileSummary>
 
     fun findAllByUserIdAndStatus(
         userId: Long,
@@ -37,15 +44,7 @@ interface MusicFileSummaryRepository : JpaRepository<MusicFileSummary, Long> {
                    play_count, last_played_at, status, tag_sync_status, created_at
             FROM music_file
             WHERE user_id = :userId AND status = 'ACTIVE'
-            ORDER BY
-                CASE
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[가-힣ㄱ-ㅎ]' THEN 1
-                    WHEN TRIM(COALESCE(title, file_name)) ~* '^[a-z]' THEN 2
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[0-9]' THEN 3
-                    ELSE 4
-                END ASC,
-                LOWER(TRIM(COALESCE(title, file_name))) ASC,
-                id ASC
+            ORDER BY sort_bucket ASC, sort_key ASC, id ASC
         """,
         countQuery = "SELECT COUNT(*) FROM music_file WHERE user_id = :userId AND status = 'ACTIVE'",
         nativeQuery = true
@@ -61,6 +60,22 @@ interface MusicFileSummaryRepository : JpaRepository<MusicFileSummary, Long> {
                    track_number, duration_ms, file_size, artwork_storage_key,
                    play_count, last_played_at, status, tag_sync_status, created_at
             FROM music_file
+            WHERE user_id = :userId AND status = 'ACTIVE'
+            ORDER BY sort_bucket ASC, sort_key ASC, id ASC
+        """,
+        nativeQuery = true
+    )
+    fun findSliceByUserIdAndStatusOrderByKoreanPriority(
+        userId: Long,
+        pageable: Pageable
+    ): Slice<MusicFileSummary>
+
+    @Query(
+        value = """
+            SELECT id, user_id, file_name, title, artist, album, year, genre,
+                   track_number, duration_ms, file_size, artwork_storage_key,
+                   play_count, last_played_at, status, tag_sync_status, created_at
+            FROM music_file
             WHERE user_id = :userId
               AND status = 'ACTIVE'
               AND (
@@ -69,15 +84,7 @@ interface MusicFileSummaryRepository : JpaRepository<MusicFileSummary, Long> {
                   OR STRPOS(LOWER(COALESCE(album, '')), LOWER(:search)) > 0
                   OR STRPOS(LOWER(COALESCE(file_name, '')), LOWER(:search)) > 0
               )
-            ORDER BY
-                CASE
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[가-힣ㄱ-ㅎ]' THEN 1
-                    WHEN TRIM(COALESCE(title, file_name)) ~* '^[a-z]' THEN 2
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[0-9]' THEN 3
-                    ELSE 4
-                END ASC,
-                LOWER(TRIM(COALESCE(title, file_name))) ASC,
-                id ASC
+            ORDER BY sort_bucket ASC, sort_key ASC, id ASC
         """,
         countQuery = """
             SELECT COUNT(*) FROM music_file
@@ -104,16 +111,32 @@ interface MusicFileSummaryRepository : JpaRepository<MusicFileSummary, Long> {
                    track_number, duration_ms, file_size, artwork_storage_key,
                    play_count, last_played_at, status, tag_sync_status, created_at
             FROM music_file
+            WHERE user_id = :userId
+              AND status = 'ACTIVE'
+              AND (
+                  STRPOS(LOWER(COALESCE(title, '')), LOWER(:search)) > 0
+                  OR STRPOS(LOWER(COALESCE(artist, '')), LOWER(:search)) > 0
+                  OR STRPOS(LOWER(COALESCE(album, '')), LOWER(:search)) > 0
+                  OR STRPOS(LOWER(COALESCE(file_name, '')), LOWER(:search)) > 0
+              )
+            ORDER BY sort_bucket ASC, sort_key ASC, id ASC
+        """,
+        nativeQuery = true
+    )
+    fun searchSliceByUserIdAndStatusOrderByKoreanPriority(
+        userId: Long,
+        search: String,
+        pageable: Pageable
+    ): Slice<MusicFileSummary>
+
+    @Query(
+        value = """
+            SELECT id, user_id, file_name, title, artist, album, year, genre,
+                   track_number, duration_ms, file_size, artwork_storage_key,
+                   play_count, last_played_at, status, tag_sync_status, created_at
+            FROM music_file
             WHERE user_id = :userId AND status = 'ACTIVE'
-            ORDER BY
-                CASE
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[가-힣ㄱ-ㅎ]' THEN 1
-                    WHEN TRIM(COALESCE(title, file_name)) ~* '^[a-z]' THEN 2
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[0-9]' THEN 3
-                    ELSE 4
-                END ASC,
-                LOWER(TRIM(COALESCE(title, file_name))) ASC,
-                id ASC
+            ORDER BY sort_bucket ASC, sort_key ASC, id ASC
         """,
         nativeQuery = true
     )
@@ -133,15 +156,7 @@ interface MusicFileSummaryRepository : JpaRepository<MusicFileSummary, Long> {
                   OR STRPOS(LOWER(COALESCE(album, '')), LOWER(:search)) > 0
                   OR STRPOS(LOWER(COALESCE(file_name, '')), LOWER(:search)) > 0
               )
-            ORDER BY
-                CASE
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[가-힣ㄱ-ㅎ]' THEN 1
-                    WHEN TRIM(COALESCE(title, file_name)) ~* '^[a-z]' THEN 2
-                    WHEN TRIM(COALESCE(title, file_name)) ~ '^[0-9]' THEN 3
-                    ELSE 4
-                END ASC,
-                LOWER(TRIM(COALESCE(title, file_name))) ASC,
-                id ASC
+            ORDER BY sort_bucket ASC, sort_key ASC, id ASC
         """,
         nativeQuery = true
     )
