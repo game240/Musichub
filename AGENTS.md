@@ -19,6 +19,12 @@ The `frontend/src/components/` tree is two trees in one directory:
 - Dependency direction is one-way: `pages/<domain>/*` -> `organisms` -> `molecules` -> `atoms`; shared layers must never import `pages/<domain>/*`
 - Small single-use helpers stay colocated (inline in the file that uses them); a non-component utility shared within a screen folder goes in a plain module (e.g. `archive/dash.ts`), not mixed with component exports in the same file (`react-refresh/only-export-components`)
 
+## Frontend styling
+
+- Conditional class names: use the `cn()` utility (`frontend/src/utils/cn.ts`) instead of template-literal string concatenation (`className={`...`}`)
+- Tailwind CSS warnings: resolve Tailwind v4 `suggestCanonicalClasses` warnings in new or modified code (prefer shorthand opacity like `white/8` over `white/[0.08]`, `bg-linear-to-*` over `bg-gradient-to-*`, `shrink-0` over `flex-shrink-0`, and standard scale classes like `h-0.5` or `min-h-56` over arbitrary pixel values)
+- Tooltips: use the shared `Tooltip` component (`frontend/src/components/atoms/Tooltip.tsx`) by default instead of native HTML `title` attributes in new or modified UI
+
 ## Git workflow
 
 - Only commit, merge, or push when explicitly permitted or requested by the user

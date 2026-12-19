@@ -1,0 +1,31 @@
+# AI Lyrics Fetch & Auto-Timeline Implementation Plan
+
+- [ ] Cut feature branch `feat/ai-lyrics-fetch` from `feat/player-lyrics-ui`
+- [x] Finalize design specification (`docs/superpowers/specs/2026-12-16-ai-lyrics-fetch-design.md`)
+- [ ] Backend configuration & external clients (`backend/src/main/resources/` & `domain/lyrics/`):
+  - [ ] Add `musichub.ai.gemini.*` (`gemini-3.5-flash-lite`, `max-validation-retries: 1`) and `musichub.lyrics.lrclib-base-url` to `application.yml` & `application-secret.yml.example`
+  - [ ] Implement `LrclibClient` (`/api/get`, `/api/search`, duration tolerance matching & `syncedLyrics` vs `plainLyrics` selection)
+  - [ ] Implement `GeminiLyricsClient` (REST `RestClient` with Structured JSON Output for Pass 2 query normalization and Pass 3 Google Search grounding + audio chunk alignment/transcription using `gemini-3.5-flash-lite`)
+- [ ] Backend audio chunking, validation & async job service (`domain/lyrics/`):
+  - [ ] Implement `AudioChunker` using `ffmpeg` (16kHz mono transcoding and 45-60s overlapping chunks)
+  - [ ] Implement `LrcPostProcessor` (timestamp normalization, monotonic/range/collapse validation, overlap merge, `[by:Musichub AI]` LRC formatting)
+  - [ ] Add `getQuotaStatus` to `RateLimiterService` and implement `LyricsAutoFetchService` (Pass 0 cleanup -> Pass 1 LRCLIB -> Pass 2 Gemini query normalization + LRCLIB -> Pass 3 Google Search grounding + chunked audio alignment/transcription with single same-model retry on validation failure -> `FAILED` on second failure; unified upfront rate limit blocking auto-fetch at 0 remaining; `Semaphore` concurrency guard + Caffeine TTL job store; auto-apply when empty or hold preview)
+  - [ ] Implement `LyricsAutoFetchController` (`POST /api/music-files/{id}/lyrics/auto-fetch`, `GET /api/music-files/lyrics-jobs/{jobId}`, `POST /api/music-files/lyrics-jobs/{jobId}/apply`, `GET /api/music-files/{id}/lyrics/active-job`, `GET /api/music-files/lyrics/quota`)
+- [ ] Backend unit & controller tests (`backend/src/test/...`):
+  - [ ] Unit tests for query cleanup, LRCLIB duration filtering, `LrcPostProcessor` validation + single-retry behavior, and `LyricsAutoFetchService` pass branching with mocked clients
+  - [ ] Run `./gradlew test` in `backend/`
+- [ ] Frontend bilingual-ready LRC parser & viewer (`frontend/src/components/pages/player/lyrics/`):
+  - [ ] Extend `lrcParser.ts` (`SyncedLyricLine.translation?`) to merge consecutive lines with identical timestamps (`|a - b| < 0.01s`) cleanly while keeping single-line LRC 100% compatible
+  - [ ] Update `LyricsViewer.tsx` to render `translation` underneath `text` inside the same active line button
+- [ ] Frontend async job store, API & UI (`frontend/src/`):
+  - [ ] Add `frontend/src/types/lyrics.ts` and `frontend/src/api/lyricsApi.ts`
+  - [ ] Extend `tagSyncStore.ts` (`SyncTaskKind` including `'lyrics-ai'`, polling, `retry`, `apply`, active-job recovery)
+  - [ ] Update `FloatingTagSyncWidget.tsx` so `'lyrics-ai'` tasks show live stage summary and open `LyricsJobProgressModal` on click
+  - [ ] Create `LyricsAutoFetchModal.tsx` (editable title/artist, extensible `ORIGINAL` mode selector, remaining quota + live reset timer on button, existing-lyrics preview notice)
+  - [ ] Create `LyricsJobProgressModal.tsx` (step-by-step live timeline, source badge, LRC preview, apply/sync trigger)
+  - [ ] Integrate triggers (with remaining quota + reset timer badge & disabled state at 0) and active-job progress pills into `PlayerLyricsOverlay.tsx`, `LyricsViewer.tsx`, and `EditMetadataModal.tsx`
+- [ ] Verification:
+  - [ ] Backend: `./gradlew test`
+  - [ ] Frontend: `pnpm --dir frontend exec tsc --noEmit`, `pnpm --dir frontend run lint`, `pnpm --dir frontend exec prettier --check`, `pnpm --dir frontend run build`
+  - [ ] StyleSeed UI review (`ss-review` / `ss-verify`) on new modals and updated lyrics overlay / floating widget
+  - [ ] Propose commit message and merge into `dev` with `--no-ff` only after user approval

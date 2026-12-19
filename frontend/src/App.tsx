@@ -5,6 +5,7 @@ import { isAuthenticatedRoutePath, preloadRouteChunksForPath } from './utils/rou
 import { AppLayout } from './components/templates/AppLayout';
 import { QuotaIndicator } from './components/organisms/QuotaIndicator';
 import { FloatingTagSyncWidget } from './components/organisms/FloatingTagSyncWidget';
+import { LyricsJobProgressModal } from './components/organisms/LyricsJobProgressModal';
 import { AccountDropdown } from './components/organisms/AccountDropdown';
 import { AppSidebar } from './components/organisms/AppSidebar';
 import { Skeleton } from './components/atoms/Skeleton';
@@ -111,7 +112,7 @@ const HeaderStatusSkeleton: React.FC = () => (
       </div>
       <Skeleton className="w-full h-1.5 rounded-full" />
     </div>
-    <div className="md:pl-3 md:border-l border-white/[0.08] flex items-center gap-2 pl-2 pr-1.5 py-1">
+    <div className="md:pl-3 md:border-l border-white/8 flex items-center gap-2 pl-2 pr-1.5 py-1">
       <Skeleton className="w-7 h-7 rounded-full" />
       <Skeleton className="hidden sm:block h-3.5 w-16 rounded" />
     </div>
@@ -386,7 +387,7 @@ const AppContent: React.FC = () => {
       ) : null}
 
       {user ? (
-        <div className="md:pl-3 md:border-l border-white/[0.08]">
+        <div className="md:pl-3 md:border-l border-white/8">
           <AccountDropdown
             user={user}
             onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
@@ -454,6 +455,7 @@ export const App: React.FC = () => {
         <ToastContainer />
         <AppContent />
         <FloatingTagSyncWidget />
+        <LyricsJobProgressModal />
       </TooltipProvider>
     </QueryClientProvider>
   );

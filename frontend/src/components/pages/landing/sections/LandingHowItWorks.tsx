@@ -1,5 +1,6 @@
 import React from 'react';
 import { UploadCloud, Tags, Headphones } from 'lucide-react';
+import { cn } from '../../../../utils/cn';
 import { useScrollReveal } from '../hooks/useScrollReveal';
 
 export const LandingHowItWorks: React.FC = () => {
@@ -14,9 +15,9 @@ export const LandingHowItWorks: React.FC = () => {
     },
     {
       step: '02',
-      title: '자동 메타데이터 정리',
+      title: '자동 메타데이터 정리 및 가사 추가',
       icon: Tags,
-      desc: '곡 제목, 아티스트, 앨범명, 앨범 커버를 시스템이 자동으로 분석해 정돈된 라이브러리로 구축합니다.',
+      desc: '곡 제목, 아티스트, 앨범 커버를 자동 정리하고 필요할 때 AI로 가사까지 손쉽게 추가합니다.',
     },
     {
       step: '03',
@@ -30,9 +31,10 @@ export const LandingHowItWorks: React.FC = () => {
     <section
       id="how-it-works"
       ref={ref}
-      className={`py-12 md:py-28 px-4 md:px-6 border-t border-white/[0.06] bg-[#08090a] transition-all duration-700 ease-out ${
-        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
-      }`}
+      className={cn(
+        'py-12 md:py-28 px-4 md:px-6 border-t border-white/6 bg-[#090a0b] transition-all duration-700 ease-out',
+        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4',
+      )}
     >
       <div className="max-w-5xl mx-auto">
         {/* Section Header */}
