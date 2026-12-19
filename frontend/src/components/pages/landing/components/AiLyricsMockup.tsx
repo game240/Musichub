@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Disc3, Loader2, MousePointerClick, RotateCcw, Sparkles } from 'lucide-react';
+import { Check, Disc3, Loader2, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { cn } from '../../../../utils/cn';
-import { formatSeconds } from '../../../../utils/formatTime';
 import { Tooltip } from '../../../atoms/Tooltip';
 
 type DemoPhase = 'empty' | 'moving' | 'pressing' | 'fetching' | 'ready';
+type CursorMotionPhase = 'idle' | 'moving' | 'pressing';
 
 interface DemoLyricLine {
   timeSec: number;
@@ -22,7 +22,61 @@ const EMPTY_END_MS = 900;
 const MOVING_END_MS = 1650;
 const PRESSING_END_MS = 1930;
 const FETCHING_END_MS = 3280;
-const CYCLE_DURATION_MS = 10000;
+const SYNC_MOVING_START_MS = 5600;
+const SYNC_PRESSING_START_MS = 6350;
+const SYNC_APPLIED_MS = 6650;
+const CYCLE_DURATION_MS = 12000;
+
+const formatPreciseSeconds = (seconds: number): string => {
+  const totalTenths = Math.max(0, Math.round(seconds * 10));
+  const mins = Math.floor(totalTenths / 600);
+  const secTenths = totalTenths % 600;
+  const wholeSecs = Math.floor(secTenths / 10);
+  const tenths = secTenths % 10;
+  return `${mins}:${String(wholeSecs).padStart(2, '0')}.${tenths}`;
+};
+
+interface PointerCursorProps {
+  phase: CursorMotionPhase;
+  positionClassName?: string;
+}
+
+const PointerCursor: React.FC<PointerCursorProps> = ({
+  phase,
+  positionClassName = '-bottom-3 -right-2',
+}) => (
+  <div
+    aria-hidden="true"
+    className={cn(
+      'pointer-events-none absolute z-20 transition-all duration-700 ease-out',
+      positionClassName,
+      phase === 'moving'
+        ? 'translate-x-0 translate-y-0 opacity-100 scale-100'
+        : phase === 'pressing'
+          ? '-translate-x-0.5 -translate-y-0.5 opacity-100 scale-75 duration-150'
+          : 'translate-x-5 translate-y-4 opacity-0 scale-100',
+    )}
+  >
+    {phase === 'pressing' && (
+      <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-white/50 animate-ping" />
+    )}
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      className="drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
+    >
+      <path
+        d="M4.5 3.5L19 11.2L12.3 13.1L9.5 19.5L4.5 3.5Z"
+        fill="#ffffff"
+        stroke="#08090a"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </div>
+);
 
 export const AiLyricsMockup: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,6 +84,7 @@ export const AiLyricsMockup: React.FC = () => {
   const [isInView, setIsInView] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [manualLineIdx, setManualLineIdx] = useState<number | null>(null);
+  const [manualOffsetSec, setManualOffsetSec] = useState<number | null>(null);
   const [isAutoLoopPaused, setIsAutoLoopPaused] = useState(false);
 
   useEffect(() => {
@@ -67,6 +122,7 @@ export const AiLyricsMockup: React.FC = () => {
       const nextElapsed = (elapsedRef.current + delta) % CYCLE_DURATION_MS;
       if (nextElapsed < elapsedRef.current) {
         setManualLineIdx(null);
+        setManualOffsetSec(null);
       }
       elapsedRef.current = nextElapsed;
       setElapsedMs(nextElapsed);
@@ -89,11 +145,36 @@ export const AiLyricsMockup: React.FC = () => {
             ? 'fetching'
             : 'ready';
 
+  const fetchCursorPhase: CursorMotionPhase =
+    phase === 'moving' ? 'moving' : phase === 'pressing' ? 'pressing' : 'idle';
+
+  const syncCursorPhase: CursorMotionPhase =
+    !isAutoLoopPaused && phase === 'ready'
+      ? elapsedMs >= SYNC_MOVING_START_MS && elapsedMs < SYNC_PRESSING_START_MS
+        ? 'moving'
+        : elapsedMs >= SYNC_PRESSING_START_MS && elapsedMs < SYNC_APPLIED_MS
+          ? 'pressing'
+          : 'idle'
+      : 'idle';
+
   const readyElapsedMs = Math.max(0, elapsedMs - FETCHING_END_MS);
   const revealedCount =
     phase === 'ready' ? DEMO_LINES.filter((_, idx) => readyElapsedMs >= 60 + idx * 90).length : 0;
-  const autoLineIdx = readyElapsedMs < 1600 ? 0 : readyElapsedMs < 3400 ? 1 : 2;
+  const autoLineIdx = readyElapsedMs < 1300 ? 0 : 1;
   const activeLineIdx = manualLineIdx ?? autoLineIdx;
+
+  const autoOffsetSec = phase === 'ready' && elapsedMs >= SYNC_APPLIED_MS ? 0.5 : 0;
+  const effectiveOffsetSec = manualOffsetSec ?? autoOffsetSec;
+  const isSyncPulseActive =
+    !isAutoLoopPaused &&
+    phase === 'ready' &&
+    elapsedMs >= SYNC_APPLIED_MS &&
+    elapsedMs < SYNC_APPLIED_MS + 900;
+
+  const formattedOffset =
+    effectiveOffsetSec > 0
+      ? `+${effectiveOffsetSec.toFixed(1)}s`
+      : `${effectiveOffsetSec.toFixed(1)}s`;
 
   const progressRatio = Math.min(1, Math.max(0, elapsedMs / CYCLE_DURATION_MS));
 
@@ -102,6 +183,7 @@ export const AiLyricsMockup: React.FC = () => {
       return;
     }
     setManualLineIdx(null);
+    setManualOffsetSec(null);
     setIsAutoLoopPaused(false);
     elapsedRef.current = MOVING_END_MS;
     setElapsedMs(MOVING_END_MS);
@@ -109,6 +191,7 @@ export const AiLyricsMockup: React.FC = () => {
 
   const handleResetDemo = () => {
     setManualLineIdx(null);
+    setManualOffsetSec(null);
     setIsAutoLoopPaused(false);
     elapsedRef.current = 0;
     setElapsedMs(0);
@@ -117,6 +200,11 @@ export const AiLyricsMockup: React.FC = () => {
   const handleSelectLine = (index: number) => {
     setIsAutoLoopPaused(true);
     setManualLineIdx(index);
+  };
+
+  const handleAdjustSync = (deltaSec: number) => {
+    setIsAutoLoopPaused(true);
+    setManualOffsetSec(Number((effectiveOffsetSec + deltaSec).toFixed(1)));
   };
 
   return (
@@ -182,7 +270,7 @@ export const AiLyricsMockup: React.FC = () => {
         </div>
 
         {/* Fixed-Height Stage Container (prevents layout jump across states) */}
-        <div className="min-h-56 flex flex-col justify-between">
+        <div className="h-60 flex flex-col justify-between">
           {phase === 'empty' || phase === 'moving' || phase === 'pressing' ? (
             <div className="flex-1 rounded-xl border border-dashed border-white/8 bg-[#08090a] px-4 flex flex-col items-center justify-center text-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-white/4 border border-white/8 flex items-center justify-center text-neutral-300">
@@ -213,37 +301,7 @@ export const AiLyricsMockup: React.FC = () => {
                   <span>AI 가사 찾기</span>
                 </button>
 
-                {/* Animated Mouse Cursor */}
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    'pointer-events-none absolute -bottom-3 -right-2 z-20 transition-all duration-700 ease-out',
-                    phase === 'moving'
-                      ? 'translate-x-0 translate-y-0 opacity-100 scale-100'
-                      : phase === 'pressing'
-                        ? '-translate-x-0.5 -translate-y-0.5 opacity-100 scale-75 duration-150'
-                        : 'translate-x-7 translate-y-6 opacity-0 scale-100',
-                  )}
-                >
-                  {phase === 'pressing' && (
-                    <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-white/50 animate-ping" />
-                  )}
-                  <svg
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    className="drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
-                  >
-                    <path
-                      d="M4.5 3.5L19 11.2L12.3 13.1L9.5 19.5L4.5 3.5Z"
-                      fill="#ffffff"
-                      stroke="#08090a"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </div>
+                <PointerCursor phase={fetchCursorPhase} />
               </div>
             </div>
           ) : phase === 'fetching' ? (
@@ -277,6 +335,8 @@ export const AiLyricsMockup: React.FC = () => {
                 {DEMO_LINES.map((line, index) => {
                   const isVisible = index < revealedCount;
                   const isActive = index === activeLineIdx;
+                  const shiftedTimeSec = Math.max(0, line.timeSec + effectiveOffsetSec);
+
                   return (
                     <button
                       key={line.timeSec}
@@ -292,15 +352,19 @@ export const AiLyricsMockup: React.FC = () => {
                     >
                       <span
                         className={cn(
-                          'text-[11px] font-mono tabular-nums shrink-0',
-                          isActive ? 'text-[#8590ea] font-semibold' : 'text-neutral-500',
+                          'text-[11px] font-mono tabular-nums shrink-0 transition-colors duration-300',
+                          isSyncPulseActive
+                            ? 'text-[#a5aef3] font-semibold'
+                            : isActive
+                              ? 'text-[#8590ea] font-semibold'
+                              : 'text-neutral-500',
                         )}
                       >
-                        {formatSeconds(line.timeSec)}
+                        {formatPreciseSeconds(shiftedTimeSec)}
                       </span>
                       <span
                         className={cn(
-                          'text-xs sm:text-sm leading-relaxed transition-colors',
+                          'min-w-0 flex-1 truncate text-xs sm:text-sm leading-relaxed transition-colors',
                           isActive ? 'text-white font-semibold' : 'text-neutral-400',
                         )}
                       >
@@ -311,14 +375,54 @@ export const AiLyricsMockup: React.FC = () => {
                 })}
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1">
-                <span className="inline-flex items-center gap-1.5">
-                  <MousePointerClick className="w-3.5 h-3.5 text-[#8590ea]" />
-                  <span>가사를 누르면 해당 구간으로 이동합니다</span>
-                </span>
-                <span className="font-mono tabular-nums text-neutral-400 hidden sm:inline">
-                  {formatSeconds(DEMO_LINES[activeLineIdx]?.timeSec ?? 0)}
-                </span>
+              {/* Compact 1-Row Sync Adjustment Demo Bar */}
+              <div className="flex items-center justify-between gap-2 pt-2">
+                <div className="flex items-center gap-1.5 pl-2 text-[11px] text-neutral-400">
+                  <SlidersHorizontal className="w-3 h-3 text-[#8590ea] shrink-0" />
+                  <span>싱크</span>
+                  <span
+                    className={cn(
+                      'min-w-12 text-center font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/4 border border-white/6 transition-colors duration-200',
+                      effectiveOffsetSec !== 0
+                        ? 'text-[#a5aef3] border-[#5e6ad2]/30 bg-[#5e6ad2]/10'
+                        : 'text-neutral-400',
+                    )}
+                  >
+                    {formattedOffset}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustSync(-0.5)}
+                    className="px-2 py-1 rounded-md text-[11px] font-mono tabular-nums border border-white/8 bg-white/3 hover:bg-white/8 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                  >
+                    -0.5s
+                  </button>
+
+                  <div className="relative inline-flex">
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustSync(0.5)}
+                      className={cn(
+                        'px-2 py-1 rounded-md text-[11px] font-mono tabular-nums border transition-all duration-200 cursor-pointer',
+                        syncCursorPhase === 'pressing'
+                          ? 'scale-95 bg-[#5e6ad2]/30 border-[#5e6ad2]/60 text-white ring-2 ring-[#5e6ad2]/35'
+                          : syncCursorPhase === 'moving'
+                            ? 'bg-white/10 border-white/20 text-white'
+                            : 'border-white/8 bg-white/3 hover:bg-white/8 text-neutral-300 hover:text-white',
+                      )}
+                    >
+                      +0.5s
+                    </button>
+
+                    <PointerCursor
+                      phase={syncCursorPhase}
+                      positionClassName="-bottom-2.5 -right-1.5"
+                    />
+                  </div>
+                </div>
               </div>
             </>
           )}
