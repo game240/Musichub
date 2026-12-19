@@ -3,6 +3,7 @@
 ## Mandatory rules
 
 - Do not perform git commit, merge, or push without explicit permission or direct request (always require approval and propose the commit message before committing)
+- For any code modification task, proactively draft and propose a commit message after completing and verifying the work (still wait for user approval before committing)
 - Do not make a release — no version bump, tag, or merge into `main` — unless explicitly asked
 - Verify before claiming completion: run the relevant commands and check the actual output
 - Do not use Chinese or Japanese unless the user explicitly requests
@@ -29,6 +30,7 @@ The `frontend/src/components/` tree is two trees in one directory:
 
 - Only commit, merge, or push when explicitly permitted or requested by the user
 - Always write and propose the commit message for review before committing
+- For any code modification task, automatically draft and propose a commit message at the end of the task after verification, without waiting for a separate prompt to write it
 - `main` - default branch; only verified releasable commits
 - `dev` - primary development branch
 - `feat/*` - feature branches cut from `dev`, merged back with `--no-ff`
