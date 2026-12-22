@@ -25,7 +25,8 @@ class CloudflareR2StorageService(
 
     private data class CachedPresignedUrl(
         val url: String,
-        val ttlNanos: Long
+        val ttlNanos: Long,
+        val expiresAtNanos: Long
     )
 
     companion object {
@@ -56,8 +57,23 @@ class CloudflareR2StorageService(
         .build()
 
     override fun generatePresignedGetUrl(key: String, duration: Duration): String {
-        // 1. Caffeine 로컬 캐시 확인
-        presignedCache.getIfPresent(key)?.let { return it.url }
+        return generatePresignedGetUrlWithExpiry(key, duration).url
+    }
+
+    override fun generatePresignedGetUrlWithExpiry(key: String, duration: Duration): PresignedGetUrl {
+        val nowNanos = System.nanoTime()
+
+        // 1. Caffeine 로컬 캐시 확인 (실제 잔여 만료 시간 계산)
+        presignedCache.getIfPresent(key)?.let { cached ->
+            val remainingNanos = cached.expiresAtNanos - nowNanos
+            if (remainingNanos > 0L) {
+                return PresignedGetUrl(
+                    url = cached.url,
+                    expiresInSeconds = remainingNanos / 1_000_000_000L
+                )
+            }
+            presignedCache.invalidate(key)
+        }
 
         // 2. S3 Presigner로 서명 URL 생성
         val getRequest = GetObjectRequest.builder()
@@ -71,6 +87,7 @@ class CloudflareR2StorageService(
             .build()
 
         val presignedUrl = s3Presigner.presignGetObject(presignRequest).url().toString()
+        val expiresAtNanos = nowNanos + duration.toNanos()
 
         // 3. Caffeine에 캐싱 (1시간 이상이면 50분 TTL, 그보다 작으면 duration에 비례한 안전 TTL)
         val cacheTtl = if (duration >= Duration.ofHours(1)) {
@@ -81,10 +98,13 @@ class CloudflareR2StorageService(
             duration
         }
         if (!cacheTtl.isNegative && !cacheTtl.isZero) {
-            presignedCache.put(key, CachedPresignedUrl(presignedUrl, cacheTtl.toNanos()))
+            presignedCache.put(key, CachedPresignedUrl(presignedUrl, cacheTtl.toNanos(), expiresAtNanos))
         }
 
-        return presignedUrl
+        return PresignedGetUrl(
+            url = presignedUrl,
+            expiresInSeconds = duration.seconds.coerceAtLeast(0L)
+        )
     }
 
     override fun generatePresignedDownloadUrl(

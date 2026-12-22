@@ -2,6 +2,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { AuthResponse } from '../types/auth';
 
 const PROACTIVE_REFRESH_SKEW_MS = 90_000;
+const ACCESS_TOKEN_EXPIRY_BUFFER_MS = 5_000;
 const MIN_PROACTIVE_REFRESH_DELAY_MS = 10_000;
 
 let currentAccessToken: string | null = null;
@@ -10,6 +11,30 @@ let proactiveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let logoutHandler: (() => void) | null = null;
 let tokenRefreshedHandler: ((response: AuthResponse) => void) | null = null;
 let inFlightRefreshPromise: Promise<AuthResponse> | null = null;
+
+function isAuthEndpoint(url?: string): boolean {
+  if (!url) {
+    return false;
+  }
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/refresh') ||
+    url.includes('/auth/google') ||
+    url.includes('/auth/logout')
+  );
+}
+
+function triggerRefreshIfNearExpiry(): void {
+  if (
+    currentAccessToken !== null &&
+    tokenExpiresAtMs !== null &&
+    tokenExpiresAtMs - Date.now() <= PROACTIVE_REFRESH_SKEW_MS
+  ) {
+    void refreshSessionSingleFlight().catch(() => {
+      // Background refresh failure is handled lazily on next foreground API call
+    });
+  }
+}
 
 function clearProactiveRefreshTimer(): void {
   if (proactiveRefreshTimer !== null) {
@@ -45,14 +70,15 @@ function scheduleProactiveRefresh(expiresInSeconds?: number): void {
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (
-      document.visibilityState === 'visible' &&
-      currentAccessToken !== null &&
-      tokenExpiresAtMs !== null &&
-      tokenExpiresAtMs - Date.now() <= PROACTIVE_REFRESH_SKEW_MS
-    ) {
-      void refreshSessionSingleFlight().catch(() => {});
+    if (document.visibilityState === 'visible') {
+      triggerRefreshIfNearExpiry();
     }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('focus', () => {
+    triggerRefreshIfNearExpiry();
   });
 }
 
@@ -108,9 +134,29 @@ export const apiClient = axios.create({
   },
 });
 
-// Request Interceptor: Add Authorization header if token exists
+// Request Interceptor: Refresh expired token before sending to avoid 401 -> refresh -> retry waterfall
 apiClient.interceptors.request.use(
-  (config) => {
+  async (config) => {
+    if (!isAuthEndpoint(config.url) && currentAccessToken && tokenExpiresAtMs !== null) {
+      const remainingMs = tokenExpiresAtMs - Date.now();
+      if (remainingMs <= ACCESS_TOKEN_EXPIRY_BUFFER_MS) {
+        try {
+          const refreshData = await refreshSessionSingleFlight();
+          config.headers.Authorization = `Bearer ${refreshData.accessToken}`;
+          return config;
+        } catch (refreshError) {
+          setAccessToken(null);
+          if (logoutHandler) {
+            logoutHandler();
+          }
+          return Promise.reject(refreshError);
+        }
+      }
+      if (remainingMs <= PROACTIVE_REFRESH_SKEW_MS) {
+        void refreshSessionSingleFlight().catch(() => {});
+      }
+    }
+
     if (currentAccessToken) {
       config.headers.Authorization = `Bearer ${currentAccessToken}`;
     }
@@ -130,13 +176,7 @@ apiClient.interceptors.response.use(
     const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
 
     // Ignore 401 on auth endpoints to prevent loops
-    if (
-      !originalRequest ||
-      originalRequest.url?.includes('/auth/login') ||
-      originalRequest.url?.includes('/auth/refresh') ||
-      originalRequest.url?.includes('/auth/google') ||
-      originalRequest.url?.includes('/auth/logout')
-    ) {
+    if (!originalRequest || isAuthEndpoint(originalRequest.url)) {
       return Promise.reject(error);
     }
 

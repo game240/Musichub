@@ -61,6 +61,25 @@ class CloudflareR2StorageServiceTest {
     }
 
     @Test
+    fun `generatePresignedGetUrlWithExpiry returns remaining validity seconds from cache`() {
+        val storageKey = "users/1/audio/track-expiry.mp3"
+        val generatedUrl = "https://r2.test.com/expiry-url"
+
+        val presignedGetObjectRequest = mock(PresignedGetObjectRequest::class.java)
+        given(presignedGetObjectRequest.url()).willReturn(URI.create(generatedUrl).toURL())
+        given(s3Presigner.presignGetObject(any(GetObjectPresignRequest::class.java))).willReturn(presignedGetObjectRequest)
+
+        val first = storageService.generatePresignedGetUrlWithExpiry(storageKey, Duration.ofHours(1))
+        val second = storageService.generatePresignedGetUrlWithExpiry(storageKey, Duration.ofHours(1))
+
+        assertEquals(generatedUrl, first.url)
+        assertEquals(3600L, first.expiresInSeconds)
+        assertEquals(generatedUrl, second.url)
+        assertTrue(second.expiresInSeconds in 1L..3600L)
+        verify(s3Presigner, times(1)).presignGetObject(any(GetObjectPresignRequest::class.java))
+    }
+
+    @Test
     fun `delete deletes object from S3 and evicts presigned URL from Caffeine cache`() {
         val storageKey = "users/1/audio/track1.mp3"
         val url1 = "https://r2.test.com/url-1"

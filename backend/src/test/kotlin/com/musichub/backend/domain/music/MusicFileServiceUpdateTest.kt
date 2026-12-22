@@ -2,6 +2,7 @@ package com.musichub.backend.domain.music
 
 import com.musichub.backend.domain.metadata.MetadataReader
 import com.musichub.backend.domain.metadata.MetadataWriter
+import com.musichub.backend.domain.storage.PresignedGetUrl
 import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.User
 import com.musichub.backend.domain.user.UserRepository
@@ -579,5 +580,25 @@ class MusicFileServiceUpdateTest {
         val updated = musicFileService.updateMetadata(1L, 501L, UpdateMusicMetadataRequest(title = "다람쥐"))
         assertEquals(1.toShort(), updated.sortBucket)
         assertEquals("다람쥐", updated.sortKey)
+    }
+
+    @Test
+    fun `getStreamingUrl uses lightweight projection and returns presigned expiry without mutating track`() {
+        val target = object : MusicFileStreamTarget {
+            override val storageKey: String = "users/test@test.com/audio/stream.mp3"
+            override val durationMs: Long = 215_000L
+        }
+        given(musicFileRepository.findStreamingTargetByIdAndUserId(77L, 1L))
+            .willReturn(Optional.of(target))
+        given(storageService.generatePresignedGetUrlWithExpiry(target.storageKey))
+            .willReturn(PresignedGetUrl("https://r2/stream.mp3", 3120L))
+
+        val result = musicFileService.getStreamingUrl(1L, 77L)
+
+        assertEquals("https://r2/stream.mp3", result.playUrl)
+        assertEquals(215_000L, result.durationMs)
+        assertEquals(3120L, result.expiresInSeconds)
+        verify(musicFileRepository).findStreamingTargetByIdAndUserId(77L, 1L)
+        verify(musicFileRepository, Mockito.never()).findByIdAndUserId(77L, 1L)
     }
 }

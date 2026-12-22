@@ -5,9 +5,10 @@ import { musicApi } from '../api/musicApi';
 import { createPlayerAudioEngine } from './player/audioEngine';
 import {
   STREAM_URL_CACHE_TTL_MS,
-  getCachedOrFetchPlayUrl,
-  getCachedStreamUrl,
+  getCachedOrFetchPlayUrlEntry,
+  getCachedStreamEntry,
   invalidateCachedStreamUrl,
+  isStreamUrlExpired,
   prefetchTrackArtwork,
 } from './player/mediaCache';
 import {
@@ -55,11 +56,34 @@ export type {
 let playSequenceCounter = 0;
 let pendingResumeSeek: { seq: number; timeSec: number } | null = null;
 let pendingNextShuffleCycle: ShuffledCycle | null = null;
+let activeStreamExpiresAtMs: number | null = null;
 
 let preloadRequestSeq = 0;
 let preloadInFlightTrackId: number | null = null;
 let lastPreloadAttemptAt = 0;
 const PRELOAD_RETRY_COOLDOWN_MS = 5000;
+
+const applyInitialSeekOrDefer = (
+  audio: HTMLAudioElement,
+  initialTimeSec: number,
+  seq: number,
+): void => {
+  if (initialTimeSec <= 0) {
+    pendingResumeSeek = null;
+    return;
+  }
+  if (audio.readyState >= 1) {
+    pendingResumeSeek = null;
+    const dur = audio.duration;
+    const targetTime =
+      !isNaN(dur) && isFinite(dur) && dur > 0 ? Math.min(initialTimeSec, dur) : initialTimeSec;
+    if (targetTime > 0) {
+      audio.currentTime = targetTime;
+    }
+    return;
+  }
+  pendingResumeSeek = { seq, timeSec: initialTimeSec };
+};
 
 const initialVolume = loadSavedVolume();
 let hasRecordedPlayForCurrentTrack = false;
@@ -225,6 +249,7 @@ const audioEngine = createPlayerAudioEngine(initialVolume, {
 
   onError: () => {
     pendingResumeSeek = null;
+    activeStreamExpiresAtMs = null;
     audioEngine.setTransitioning(false);
     usePlayerStore.setState({ isPlaying: false, isLoading: false });
     syncMediaSessionPlaybackState(false);
@@ -282,7 +307,9 @@ const ensureNextTrackPreloaded = (options?: { forceRefreshIfExpired?: boolean })
   const isStandbyFresh =
     standby.trackId === nextTrack.id &&
     standby.status !== 'error' &&
-    now - standby.loadedAt < STREAM_URL_CACHE_TTL_MS;
+    (standby.expiresAtMs != null
+      ? now < standby.expiresAtMs
+      : now - standby.loadedAt < STREAM_URL_CACHE_TTL_MS);
 
   if (isStandbyFresh) {
     return;
@@ -300,7 +327,7 @@ const ensureNextTrackPreloaded = (options?: { forceRefreshIfExpired?: boolean })
   preloadInFlightTrackId = nextTrack.id;
   const reqSeq = ++preloadRequestSeq;
 
-  getCachedOrFetchPlayUrl(nextTrack.id)
+  getCachedOrFetchPlayUrlEntry(nextTrack.id)
     .then((result) => {
       if (preloadInFlightTrackId === nextTrack.id) {
         preloadInFlightTrackId = null;
@@ -316,7 +343,12 @@ const ensureNextTrackPreloaded = (options?: { forceRefreshIfExpired?: boolean })
       if (!latestCandidate || latestCandidate.track.id !== nextTrack.id) {
         return;
       }
-      audioEngine.preloadStandby(nextTrack.id, result.playUrl, result.durationMs);
+      audioEngine.preloadStandby(
+        nextTrack.id,
+        result.playUrl,
+        result.durationMs,
+        result.expiresAtMs,
+      );
     })
     .catch(() => {
       if (preloadInFlightTrackId === nextTrack.id) {
@@ -360,8 +392,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   const finalizePlaybackSuccess = (
     playUrl: string,
     durationMs: number | null | undefined,
+    expiresAtMs: number | null,
     activeAudio: HTMLAudioElement,
   ) => {
+    activeStreamExpiresAtMs = expiresAtMs;
     audioEngine.setTransitioning(false);
     audioEngine.markActiveUnlocked();
     set({
@@ -418,21 +452,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     // 1. Preloaded standby swap path
     const standby = audioEngine.getStandbyState();
     const now = Date.now();
+    const isStandbyUrlValid =
+      standby.expiresAtMs != null
+        ? now < standby.expiresAtMs
+        : now - standby.loadedAt < STREAM_URL_CACHE_TTL_MS;
     const isStandbyValid =
       standby.trackId === track.id &&
       Boolean(standby.playUrl) &&
       standby.status !== 'error' &&
-      (standby.readyState >= 4 || now - standby.loadedAt < STREAM_URL_CACHE_TTL_MS);
+      isStandbyUrlValid;
 
     if (isStandbyValid && standby.playUrl) {
+      const standbyExpiresAtMs = standby.expiresAtMs;
       audioEngine.setTransitioning(true);
       const { activeAudio, previousAudio } = audioEngine.swapToStandby();
       if (!isAutoAdvance) {
         previousAudio.pause();
       }
-      if (resolution.initialTimeSec > 0) {
-        activeAudio.currentTime = resolution.initialTimeSec;
-      }
+      applyInitialSeekOrDefer(activeAudio, resolution.initialTimeSec, currentSeq);
       resetMediaSessionSync();
 
       try {
@@ -443,7 +480,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (currentSeq !== playSequenceCounter) {
           return;
         }
-        finalizePlaybackSuccess(standby.playUrl, standby.durationMs, activeAudio);
+        finalizePlaybackSuccess(
+          standby.playUrl,
+          standby.durationMs,
+          standbyExpiresAtMs,
+          activeAudio,
+        );
         return;
       } catch (err: unknown) {
         if (currentSeq !== playSequenceCounter) {
@@ -460,7 +502,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
 
     // 2. Fast URL-cache path
-    const cached = getCachedStreamUrl(track.id);
+    const cached = getCachedStreamEntry(track.id);
     if (cached) {
       if (!isAutoAdvance) {
         audioEngine.pauseActive();
@@ -471,9 +513,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const activeAudio = audioEngine.getActiveAudio();
       activeAudio.preload = 'auto';
       activeAudio.src = cached.playUrl;
-      if (resolution.initialTimeSec > 0) {
-        activeAudio.currentTime = resolution.initialTimeSec;
-      }
+      applyInitialSeekOrDefer(activeAudio, resolution.initialTimeSec, currentSeq);
       resetMediaSessionSync();
 
       try {
@@ -482,7 +522,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (currentSeq !== playSequenceCounter) {
           return;
         }
-        finalizePlaybackSuccess(cached.playUrl, cached.durationMs, activeAudio);
+        finalizePlaybackSuccess(cached.playUrl, cached.durationMs, cached.expiresAtMs, activeAudio);
         return;
       } catch (err: unknown) {
         if (currentSeq !== playSequenceCounter) {
@@ -502,10 +542,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     } else {
       audioEngine.setTransitioning(true);
     }
+    activeStreamExpiresAtMs = null;
     resetMediaSessionSync();
 
     try {
-      const { playUrl, durationMs } = await getCachedOrFetchPlayUrl(track.id);
+      const { playUrl, durationMs, expiresAtMs } = await getCachedOrFetchPlayUrlEntry(track.id);
 
       if (currentSeq !== playSequenceCounter) {
         return;
@@ -514,15 +555,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const activeAudio = audioEngine.getActiveAudio();
       activeAudio.preload = 'auto';
       activeAudio.src = playUrl;
-      if (resolution.initialTimeSec > 0) {
-        activeAudio.currentTime = resolution.initialTimeSec;
-      }
+      applyInitialSeekOrDefer(activeAudio, resolution.initialTimeSec, currentSeq);
       await activeAudio.play();
 
       if (currentSeq !== playSequenceCounter) {
         return;
       }
-      finalizePlaybackSuccess(playUrl, durationMs, activeAudio);
+      finalizePlaybackSuccess(playUrl, durationMs, expiresAtMs, activeAudio);
     } catch (err: unknown) {
       if (currentSeq !== playSequenceCounter) {
         return;
@@ -532,6 +571,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       console.error('Audio playback error:', err);
+      activeStreamExpiresAtMs = null;
       audioEngine.setTransitioning(false);
       set({ isPlaying: false, isLoading: false });
       syncMediaSessionPlaybackState(false);
@@ -574,7 +614,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     audioEngine.unlockStandbyAudio();
     const activeAudio = audioEngine.getActiveAudio();
 
-    if (!streamUrl || !activeAudio.src) {
+    const isExpired = isStreamUrlExpired(activeStreamExpiresAtMs);
+    if (!streamUrl || !activeAudio.src || isExpired) {
+      if (isExpired) {
+        invalidateCachedStreamUrl(currentTrack.id);
+      }
+      activeStreamExpiresAtMs = null;
       void executePlayTrack(
         currentTrack,
         {
@@ -587,13 +632,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       return;
     }
 
+    if (activeAudio.readyState < 3) {
+      set({ isLoading: true });
+    }
+
     activeAudio
       .play()
       .then(() => {
         audioEngine.markActiveUnlocked();
+        set({ isLoading: false });
       })
-      .catch(() => {
-        set({ isPlaying: false });
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          set({ isLoading: false });
+          return;
+        }
+        console.warn('Resume playback failed, refreshing stream URL:', err);
+        invalidateCachedStreamUrl(currentTrack.id);
+        activeStreamExpiresAtMs = null;
+        void executePlayTrack(
+          currentTrack,
+          {
+            targetIndex: Math.max(0, queueIndex),
+            preserveShuffle: true,
+            initialTimeSec: currentTime > 0 ? currentTime : undefined,
+          },
+          false,
+        );
       });
   };
 
@@ -689,6 +754,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     initPlaybackState: (state: PlaybackStateDto) => {
+      // Do not interrupt playback if the user already started a track before restoration resolved
+      if (get().isPlaying || get().isLoading) {
+        return;
+      }
+
       if (state.currentTrackId == null && state.queueTrackIds.length === 0) {
         return;
       }
@@ -712,6 +782,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         activeList.length > 0 ? Math.min(Math.max(0, state.queueIndex), activeList.length - 1) : -1;
 
       pendingNextShuffleCycle = null;
+      activeStreamExpiresAtMs = null;
       audioEngine.stopAndResetAll();
       playbackSync.markSyncAnchor();
       const posSeconds = state.currentPositionMs / 1000;
@@ -737,6 +808,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (currentTrack) {
         resetMediaSessionSync();
         syncMediaSessionMetadata(currentTrack, () => get().currentTrack?.id);
+        // Prefetch only the presigned URL (no audio bytes downloaded while preload='none')
+        void getCachedOrFetchPlayUrlEntry(currentTrack.id).catch(() => {});
       }
     },
 
@@ -839,6 +912,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
         if (result.removedCurrentTrack) {
           playSequenceCounter++;
+          activeStreamExpiresAtMs = null;
           audioEngine.setTransitioning(false);
           audioEngine.stopActive();
           audioEngine.clearStandby();
@@ -855,6 +929,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       preloadRequestSeq++;
       preloadInFlightTrackId = null;
       pendingNextShuffleCycle = null;
+      activeStreamExpiresAtMs = null;
       audioEngine.setTransitioning(false);
       audioEngine.stopAndResetAll();
       set({
@@ -922,6 +997,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       if (isCurrentTarget) {
         playSequenceCounter++;
+        activeStreamExpiresAtMs = null;
         audioEngine.setTransitioning(false);
         audioEngine.stopAndResetActive();
         syncMediaSessionMetadata(updatedCurrent, () => get().currentTrack?.id);

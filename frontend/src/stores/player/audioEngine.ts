@@ -5,6 +5,7 @@ export interface StandbyPreloadState {
   playUrl: string | null;
   durationMs: number | null;
   loadedAt: number;
+  expiresAtMs: number | null;
   status: StandbyStatus;
   readyState: number;
 }
@@ -40,7 +41,12 @@ export interface PlayerAudioEngine {
   stopActive: () => void;
   stopAndResetActive: () => void;
   stopAndResetAll: () => void;
-  preloadStandby: (trackId: number, playUrl: string, durationMs?: number | null) => void;
+  preloadStandby: (
+    trackId: number,
+    playUrl: string,
+    durationMs?: number | null,
+    expiresAtMs?: number | null,
+  ) => void;
   clearStandby: () => void;
   swapToStandby: () => { activeAudio: HTMLAudioElement; previousAudio: HTMLAudioElement };
   resetInactiveAudio: (audio: HTMLAudioElement) => void;
@@ -63,6 +69,7 @@ export function createPlayerAudioEngine(
   let standbyPlayUrl: string | null = null;
   let standbyDurationMs: number | null = null;
   let standbyLoadedAt = 0;
+  let standbyExpiresAtMs: number | null = null;
   let standbyStatus: StandbyStatus = 'idle';
 
   for (const el of elements) {
@@ -89,6 +96,7 @@ export function createPlayerAudioEngine(
     standbyPlayUrl = null;
     standbyDurationMs = null;
     standbyLoadedAt = 0;
+    standbyExpiresAtMs = null;
     standbyStatus = 'idle';
   };
 
@@ -190,6 +198,7 @@ export function createPlayerAudioEngine(
         playUrl: standbyPlayUrl,
         durationMs: standbyDurationMs,
         loadedAt: standbyLoadedAt,
+        expiresAtMs: standbyExpiresAtMs,
         status: standbyStatus,
         readyState: standbyEl.readyState,
       };
@@ -290,7 +299,12 @@ export function createPlayerAudioEngine(
       }
     },
 
-    preloadStandby: (trackId: number, playUrl: string, durationMs?: number | null) => {
+    preloadStandby: (
+      trackId: number,
+      playUrl: string,
+      durationMs?: number | null,
+      expiresAtMs?: number | null,
+    ) => {
       const standbyIdx = getStandbyIndex();
       const standbyEl = elements[standbyIdx];
       unlockInProgress[standbyIdx] = false;
@@ -299,6 +313,7 @@ export function createPlayerAudioEngine(
       standbyPlayUrl = playUrl;
       standbyDurationMs = durationMs ?? null;
       standbyLoadedAt = Date.now();
+      standbyExpiresAtMs = expiresAtMs ?? null;
       standbyStatus = 'loading';
 
       syncElementVolume(standbyEl);
