@@ -9,9 +9,25 @@ data class StorageObjectMetadata(
     val contentType: String?
 )
 
+data class PresignedGetUrl(
+    val url: String,
+    val expiresInSeconds: Long
+)
+
 interface StorageService {
     /** 스트리밍 재생용 임시 GET URL 생성 (기본 1시간 유효) */
     fun generatePresignedGetUrl(key: String, duration: Duration = Duration.ofHours(1)): String
+
+    /** 스트리밍 재생용 임시 GET URL 및 잔여 유효 시간(초) 생성 (기본 1시간 유효) */
+    fun generatePresignedGetUrlWithExpiry(
+        key: String,
+        duration: Duration = Duration.ofHours(1)
+    ): PresignedGetUrl {
+        return PresignedGetUrl(
+            url = generatePresignedGetUrl(key, duration),
+            expiresInSeconds = duration.seconds.coerceAtLeast(0L)
+        )
+    }
 
     /** 음원 파일 다운로드용 임시 GET URL 생성 (Content-Disposition: attachment 첨부, 기본 15분 유효) */
     fun generatePresignedDownloadUrl(

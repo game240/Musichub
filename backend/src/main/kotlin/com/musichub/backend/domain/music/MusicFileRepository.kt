@@ -10,8 +10,22 @@ interface ArtistAlbumSuggestion {
     val album: String?
 }
 
+interface MusicFileStreamTarget {
+    val storageKey: String
+    val durationMs: Long?
+}
+
 interface MusicFileRepository : JpaRepository<MusicFile, Long> {
     fun findByIdAndUserId(id: Long, userId: Long): Optional<MusicFile>
+
+    @Query(
+        """
+        SELECT m.storageKey AS storageKey, m.durationMs AS durationMs
+        FROM MusicFile m
+        WHERE m.id = :id AND m.user.id = :userId
+        """
+    )
+    fun findStreamingTargetByIdAndUserId(id: Long, userId: Long): Optional<MusicFileStreamTarget>
 
     fun findAllByIdInAndUserIdAndStatus(
         ids: Collection<Long>,

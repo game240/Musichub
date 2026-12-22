@@ -42,6 +42,7 @@ export interface DirectUploadCompleteRequest {
 export interface PlayUrlResult {
   playUrl: string;
   durationMs: number | null;
+  expiresInSeconds?: number | null;
 }
 
 export interface DownloadUrlResult {

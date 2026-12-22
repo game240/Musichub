@@ -39,7 +39,8 @@ data class UploadInitResult(
 
 data class PlayUrlResult(
     val playUrl: String,
-    val durationMs: Long?
+    val durationMs: Long?,
+    val expiresInSeconds: Long? = null
 )
 
 data class DownloadUrlResult(
@@ -221,17 +222,19 @@ class MusicFileService(
     }
 
     /**
-     * 4. 재생용 Presigned GET URL 발급 및 재생 통계 기록
+     * 4. 재생용 Presigned GET URL 발급 (읽기 전용 경량 조회; 재생 통계는 POST /played에서 기록)
      */
-    @Transactional
+    @Transactional(readOnly = true)
     fun getStreamingUrl(userId: Long, musicFileId: Long): PlayUrlResult {
-        val musicFile = musicFileRepository.findByIdAndUserId(musicFileId, userId)
+        val target = musicFileRepository.findStreamingTargetByIdAndUserId(musicFileId, userId)
             .orElseThrow { NoSuchElementException("음악 파일을 찾을 수 없습니다.") }
 
-        musicFile.incrementPlayCount()
-
-        val playUrl = storageService.generatePresignedGetUrl(musicFile.storageKey)
-        return PlayUrlResult(playUrl = playUrl, durationMs = musicFile.durationMs)
+        val presigned = storageService.generatePresignedGetUrlWithExpiry(target.storageKey)
+        return PlayUrlResult(
+            playUrl = presigned.url,
+            durationMs = target.durationMs,
+            expiresInSeconds = presigned.expiresInSeconds
+        )
     }
 
     /**

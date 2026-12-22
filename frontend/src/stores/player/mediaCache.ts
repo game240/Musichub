@@ -2,40 +2,94 @@ import type { MusicFileDto, PlayUrlResult } from '../../types/music';
 import { musicApi } from '../../api/musicApi';
 
 // In-memory stream URL cache to minimize transition delay & network latency
-export const STREAM_URL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const STREAM_URL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes fallback TTL
+const STREAM_URL_EXPIRY_SKEW_SECONDS = 60;
 
-interface CachedStreamUrl {
+export interface CachedStreamEntry {
   playUrl: string;
-  durationMs?: number | null;
-  cachedAt: number;
+  durationMs: number | null;
+  expiresAtMs: number;
 }
 
-const streamUrlCache = new Map<number, CachedStreamUrl>();
+const streamUrlCache = new Map<number, CachedStreamEntry>();
+const inFlightPlayUrlRequests = new Map<number, Promise<CachedStreamEntry>>();
 
-export const getCachedStreamUrl = (trackId: number): PlayUrlResult | null => {
+const computeExpiresAtMs = (expiresInSeconds?: number | null): number => {
+  if (typeof expiresInSeconds === 'number' && expiresInSeconds > 0) {
+    const skewSec =
+      expiresInSeconds > STREAM_URL_EXPIRY_SKEW_SECONDS * 2
+        ? STREAM_URL_EXPIRY_SKEW_SECONDS
+        : Math.floor(expiresInSeconds * 0.2);
+    return Date.now() + Math.max(1, expiresInSeconds - skewSec) * 1000;
+  }
+  return Date.now() + STREAM_URL_CACHE_TTL_MS;
+};
+
+export const isStreamUrlExpired = (expiresAtMs: number | null | undefined): boolean => {
+  return typeof expiresAtMs === 'number' && Date.now() >= expiresAtMs;
+};
+
+export const getCachedStreamEntry = (trackId: number): CachedStreamEntry | null => {
   const cached = streamUrlCache.get(trackId);
-  if (cached && Date.now() - cached.cachedAt < STREAM_URL_CACHE_TTL_MS) {
-    return { playUrl: cached.playUrl, durationMs: cached.durationMs ?? null };
+  if (cached && !isStreamUrlExpired(cached.expiresAtMs)) {
+    return cached;
+  }
+  if (cached) {
+    streamUrlCache.delete(trackId);
   }
   return null;
 };
 
-export const invalidateCachedStreamUrl = (trackId: number): void => {
-  streamUrlCache.delete(trackId);
+export const getCachedStreamUrl = (trackId: number): PlayUrlResult | null => {
+  const cached = getCachedStreamEntry(trackId);
+  if (!cached) {
+    return null;
+  }
+  return { playUrl: cached.playUrl, durationMs: cached.durationMs };
 };
 
-export const getCachedOrFetchPlayUrl = async (trackId: number): Promise<PlayUrlResult> => {
-  const cached = getCachedStreamUrl(trackId);
+export const invalidateCachedStreamUrl = (trackId: number): void => {
+  streamUrlCache.delete(trackId);
+  inFlightPlayUrlRequests.delete(trackId);
+};
+
+export const getCachedOrFetchPlayUrlEntry = async (trackId: number): Promise<CachedStreamEntry> => {
+  const cached = getCachedStreamEntry(trackId);
   if (cached) {
     return cached;
   }
-  const result = await musicApi.getPlayUrl(trackId);
-  streamUrlCache.set(trackId, {
-    playUrl: result.playUrl,
-    durationMs: result.durationMs,
-    cachedAt: Date.now(),
-  });
-  return result;
+
+  const existingRequest = inFlightPlayUrlRequests.get(trackId);
+  if (existingRequest) {
+    return existingRequest;
+  }
+
+  const requestPromise = musicApi
+    .getPlayUrl(trackId)
+    .then((result) => {
+      const entry: CachedStreamEntry = {
+        playUrl: result.playUrl,
+        durationMs: result.durationMs ?? null,
+        expiresAtMs: computeExpiresAtMs(result.expiresInSeconds),
+      };
+      if (inFlightPlayUrlRequests.get(trackId) === requestPromise) {
+        streamUrlCache.set(trackId, entry);
+      }
+      return entry;
+    })
+    .finally(() => {
+      if (inFlightPlayUrlRequests.get(trackId) === requestPromise) {
+        inFlightPlayUrlRequests.delete(trackId);
+      }
+    });
+
+  inFlightPlayUrlRequests.set(trackId, requestPromise);
+  return requestPromise;
+};
+
+export const getCachedOrFetchPlayUrl = async (trackId: number): Promise<PlayUrlResult> => {
+  const entry = await getCachedOrFetchPlayUrlEntry(trackId);
+  return { playUrl: entry.playUrl, durationMs: entry.durationMs };
 };
 
 // In-memory artwork URL cache to avoid redundant network calls and mid-song metadata reloads
