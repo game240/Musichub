@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Music2 } from 'lucide-react';
-import { musicApi } from '../../api/musicApi';
+import { getCachedOrFetchArtworkUrl } from '../../stores/player/mediaCache';
 import { cn } from '../../utils/cn';
 
 export interface TrackArtworkProps {
@@ -20,29 +20,34 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   className = '',
   size = 'md',
 }) => {
-  const [fetchedArtworkUrl, setFetchedArtworkUrl] = useState<string | null>(null);
-  const [isError, setIsError] = useState(false);
+  const [fetchedArtwork, setFetchedArtwork] = useState<{
+    trackId: number;
+    url: string | null;
+  } | null>(null);
+  const [artworkErrorTrackId, setArtworkErrorTrackId] = useState<number | null>(null);
 
+  const fetchedArtworkUrl = fetchedArtwork?.trackId === trackId ? fetchedArtwork.url : null;
   const finalArtworkUrl = propArtworkUrl ?? fetchedArtworkUrl;
+  const isError = !propArtworkUrl && artworkErrorTrackId === trackId;
 
   useEffect(() => {
-    // If artworkUrl is already provided via props, avoid redundant N+1 API calls
-    if (propArtworkUrl !== undefined) {
+    // List responses omit the signed URL. Fetch it after the row can render.
+    if (propArtworkUrl !== undefined && propArtworkUrl !== null) {
       return;
     }
 
     let isMounted = true;
-    if (hasArtwork) {
-      musicApi
-        .getArtworkUrl(trackId)
+
+    if (hasArtwork && !propArtworkUrl) {
+      getCachedOrFetchArtworkUrl(trackId)
         .then((url) => {
           if (isMounted) {
-            setFetchedArtworkUrl(url);
+            setFetchedArtwork({ trackId, url });
           }
         })
         .catch(() => {
           if (isMounted) {
-            setIsError(true);
+            setArtworkErrorTrackId(trackId);
           }
         });
     }
@@ -84,7 +89,7 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
       alt={title || '앨범 커버'}
       loading="lazy"
       onError={() => {
-        setIsError(true);
+        setArtworkErrorTrackId(trackId);
       }}
       className={cn(
         'object-cover shrink-0 border border-white/[0.08] shadow-md',

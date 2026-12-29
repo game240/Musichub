@@ -20,7 +20,7 @@ export interface MusicFileDto {
 
 export interface LibrarySummaryDto {
   totalTrackCount: number;
-  recentArtworkUrls: string[];
+  recentArtworkTrackIds: number[];
 }
 
 export interface DirectUploadInitRequest {

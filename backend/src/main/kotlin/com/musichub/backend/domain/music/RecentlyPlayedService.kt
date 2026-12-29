@@ -2,7 +2,6 @@ package com.musichub.backend.domain.music
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
-import com.musichub.backend.domain.storage.StorageService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -10,8 +9,7 @@ import java.time.Duration
 @Service
 class RecentlyPlayedService(
     private val musicFileRepository: MusicFileRepository,
-    private val musicFileSummaryRepository: MusicFileSummaryRepository,
-    private val storageService: StorageService
+    private val musicFileSummaryRepository: MusicFileSummaryRepository
 ) {
     companion object {
         private const val MAX_RECENT_TRACKS = 30
@@ -26,8 +24,7 @@ class RecentlyPlayedService(
         .build()
 
     private fun toDto(fields: MusicFileFields): MusicFileDto {
-        val artworkUrl = fields.artworkStorageKey?.let { storageService.generatePresignedGetUrl(it) }
-        return MusicFileDto.from(fields, artworkUrl)
+        return MusicFileDto.from(fields)
     }
 
     @Transactional

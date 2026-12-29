@@ -414,18 +414,23 @@ class MusicFileService(
         return MusicFileDto.from(fields, artworkUrl)
     }
 
+    /**
+     * Convert a list projection without blocking the list response on artwork URL signing.
+     * Artwork URLs are fetched lazily through GET /api/music-files/{id}/artwork.
+     */
+    fun toListDto(fields: MusicFileFields): MusicFileDto = MusicFileDto.from(fields)
+
     @Transactional(readOnly = true)
     fun getLibrarySummary(userId: Long): LibrarySummaryDto {
         val totalTrackCount = musicFileRepository.countByUserIdAndStatus(userId, MusicFileStatus.ACTIVE)
-        val recentArtworkKeys = musicFileRepository.findRecentArtworkStorageKeys(
+        val recentArtworkTrackIds = musicFileRepository.findRecentArtworkTargets(
             userId = userId,
             status = MusicFileStatus.ACTIVE,
             pageable = PageRequest.of(0, 3)
-        )
-        val recentArtworkUrls = recentArtworkKeys.map { storageService.generatePresignedGetUrl(it) }
+        ).map { it.id }
         return LibrarySummaryDto(
             totalTrackCount = totalTrackCount,
-            recentArtworkUrls = recentArtworkUrls
+            recentArtworkTrackIds = recentArtworkTrackIds
         )
     }
 
