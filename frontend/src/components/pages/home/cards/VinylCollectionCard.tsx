@@ -133,7 +133,7 @@ const ArtworkPreview: React.FC<ArtworkPreviewProps> = ({ trackId, alt, fallback 
   const [artwork, setArtwork] = useState<{ trackId: number; url: string | null } | null>(null);
   const [artworkErrorTrackId, setArtworkErrorTrackId] = useState<number | null>(null);
 
-  const artworkUrl = artwork?.trackId === trackId ? artwork.url : null;
+  const artworkUrl = trackId !== undefined && artwork?.trackId === trackId ? artwork.url : null;
   const hasArtworkError = artworkErrorTrackId === trackId;
 
   useEffect(() => {
