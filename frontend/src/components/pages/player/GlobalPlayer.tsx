@@ -142,7 +142,7 @@ export const GlobalPlayer: React.FC = () => {
   return (
     <>
       {/* Mobile Player Dock (< md) */}
-      <div className="flex md:hidden flex-col w-full h-16 bg-[#08090a]/95 border-t border-white/[0.08] backdrop-blur-2xl shadow-2xl relative select-none">
+      <div className="flex md:hidden flex-col w-full h-16 safe-area-bottom bg-[#08090a]/95 border-t border-white/[0.08] backdrop-blur-2xl shadow-2xl relative select-none">
         {/* Top Slim Scrub Track */}
         <div
           role="slider"

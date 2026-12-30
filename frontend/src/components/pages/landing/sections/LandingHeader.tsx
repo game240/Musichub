@@ -52,8 +52,8 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, o
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           isOpaque
-            ? 'h-14 backdrop-blur-xl bg-[#08090a]/95 border-b border-white/[0.08] shadow-lg shadow-black/40'
-            : 'h-16 bg-transparent border-b border-transparent'
+            ? 'h-14 safe-area-top-14 backdrop-blur-xl bg-[#08090a]/95 border-b border-white/[0.08] shadow-lg shadow-black/40'
+            : 'h-16 safe-area-top-16 bg-transparent border-b border-transparent'
         }`}
       >
         <div className="max-w-6xl mx-auto h-full px-4 md:px-6 flex items-center justify-between">
@@ -145,13 +145,13 @@ export const LandingHeader: React.FC<LandingHeaderProps> = ({ isAuthenticated, o
         <>
           {/* Backdrop Overlay */}
           <div
-            className="fixed inset-0 top-14 bg-black/60 backdrop-blur-sm z-40 md:hidden animate-fadeIn"
+            className="fixed inset-0 safe-area-header-offset bg-black/60 backdrop-blur-sm z-40 md:hidden animate-fadeIn"
             onClick={() => setIsMobileMenuOpen(false)}
             aria-hidden="true"
           />
 
           {/* Drawer Menu */}
-          <div className="fixed top-14 left-0 right-0 z-50 md:hidden border-b border-white/[0.08] bg-[#0c0d0e]/98 backdrop-blur-2xl px-6 py-4 flex flex-col gap-2 max-h-[calc(100vh-3.5rem)] overflow-y-auto shadow-2xl">
+          <div className="fixed safe-area-header-offset left-0 right-0 z-50 md:hidden border-b border-white/[0.08] bg-[#0c0d0e]/98 backdrop-blur-2xl px-6 py-4 flex flex-col gap-2 safe-area-header-max-height overflow-y-auto shadow-2xl">
             {navLinks.map((link) => (
               <a
                 key={link.href}

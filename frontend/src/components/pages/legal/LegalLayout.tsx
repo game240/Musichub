@@ -26,7 +26,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
   return (
     <div className="min-h-screen bg-[#08090a] text-neutral-200 antialiased selection:bg-[#5e6ad2]/30 selection:text-white">
       {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 w-full border-b border-white/[0.08] bg-[#08090a]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 w-full safe-area-top border-b border-white/[0.08] bg-[#08090a]/90 backdrop-blur-md">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Left: Back & Brand */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">

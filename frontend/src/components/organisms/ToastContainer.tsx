@@ -12,7 +12,7 @@ export const ToastContainer: React.FC = () => {
   return (
     <div
       aria-label="알림"
-      className="fixed top-5 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-md px-4"
+      className="fixed safe-area-toast-offset left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-md px-4"
     >
       {toasts.map((item) => (
         <Toast key={item.id} toast={item} onClose={dismissToast} />

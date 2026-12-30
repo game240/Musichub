@@ -98,7 +98,7 @@ export const AdminUsersPage: React.FC<AdminUsersPageProps> = ({ onBack }) => {
   return (
     <div className="min-h-screen bg-[#08090a] text-neutral-100 flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-[#08090a]/80 backdrop-blur-md border-b border-white/[0.08] px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 safe-area-top bg-[#08090a]/80 backdrop-blur-md border-b border-white/[0.08] px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <button
             type="button"
