@@ -455,22 +455,25 @@ class MusicFileServiceUpdateTest {
     }
 
     @Test
-    fun `getLibrarySummary returns total active track count and up to 3 recent artwork urls`() {
+    fun `getLibrarySummary returns total active track count and up to 3 recent artwork track ids`() {
         given(musicFileRepository.countByUserIdAndStatus(1L, MusicFileStatus.ACTIVE)).willReturn(142L)
         given(
-            musicFileRepository.findRecentArtworkStorageKeys(
+            musicFileRepository.findRecentArtworkTargets(
                 userId = 1L,
                 status = MusicFileStatus.ACTIVE,
                 pageable = PageRequest.of(0, 3)
             )
-        ).willReturn(listOf("users/1/artwork/a1.jpg", "users/1/artwork/a2.jpg"))
-        given(storageService.generatePresignedGetUrl("users/1/artwork/a1.jpg")).willReturn("https://r2/a1.jpg")
-        given(storageService.generatePresignedGetUrl("users/1/artwork/a2.jpg")).willReturn("https://r2/a2.jpg")
+        ).willReturn(listOf(artworkTarget(101L), artworkTarget(102L)))
 
         val summary = musicFileService.getLibrarySummary(1L)
 
         assertEquals(142L, summary.totalTrackCount)
-        assertEquals(listOf("https://r2/a1.jpg", "https://r2/a2.jpg"), summary.recentArtworkUrls)
+        assertEquals(listOf(101L, 102L), summary.recentArtworkTrackIds)
+        Mockito.verifyNoInteractions(storageService)
+    }
+
+    private fun artworkTarget(id: Long): RecentArtworkTarget = object : RecentArtworkTarget {
+        override val id: Long = id
     }
 
     @Test
@@ -524,6 +527,24 @@ class MusicFileServiceUpdateTest {
 
         assertNull(listDto.lyrics)
         assertEquals("Secret Lyrics", detailDto.lyrics)
+    }
+
+    @Test
+    fun `toListDto omits artwork URL signing so list metadata can return immediately`() {
+        val track = MusicFileSummary(
+            id = 401L,
+            userId = 1L,
+            fileName = "track4.mp3",
+            fileSize = 1024L,
+            title = "Track 4",
+            artworkStorageKey = "users/1/artwork/track4.jpg"
+        )
+
+        val dto = musicFileService.toListDto(track)
+
+        assertTrue(dto.hasArtwork)
+        assertNull(dto.artworkUrl)
+        Mockito.verifyNoInteractions(storageService)
     }
 
     @Test

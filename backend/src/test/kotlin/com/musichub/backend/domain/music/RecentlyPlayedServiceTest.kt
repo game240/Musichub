@@ -1,6 +1,5 @@
 package com.musichub.backend.domain.music
 
-import com.musichub.backend.domain.storage.StorageService
 import com.musichub.backend.domain.user.User
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -16,7 +15,6 @@ class RecentlyPlayedServiceTest {
 
     private lateinit var musicFileRepository: MusicFileRepository
     private lateinit var musicFileSummaryRepository: MusicFileSummaryRepository
-    private lateinit var storageService: StorageService
 
     private lateinit var recentlyPlayedService: RecentlyPlayedService
 
@@ -24,12 +22,10 @@ class RecentlyPlayedServiceTest {
     fun setUp() {
         musicFileRepository = mock(MusicFileRepository::class.java)
         musicFileSummaryRepository = mock(MusicFileSummaryRepository::class.java)
-        storageService = mock(StorageService::class.java)
 
         recentlyPlayedService = RecentlyPlayedService(
             musicFileRepository = musicFileRepository,
-            musicFileSummaryRepository = musicFileSummaryRepository,
-            storageService = storageService
+            musicFileSummaryRepository = musicFileSummaryRepository
         )
     }
 
@@ -150,6 +146,7 @@ class RecentlyPlayedServiceTest {
         assertEquals(2, first.size)
         assertEquals(60L, first[0].id)
         assertNull(first[0].lyrics)
+        assertNull(first[0].artworkUrl)
         assertEquals(50L, first[1].id)
 
         // Second call uses warmed Caffeine cache

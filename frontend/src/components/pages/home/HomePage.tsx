@@ -76,7 +76,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateLibrary, onNavigat
             className="h-full"
             trackCount={summary?.totalTrackCount ?? 0}
             storageBytes={user?.storageUsedBytes || 0}
-            recentArtworks={summary?.recentArtworkUrls ?? []}
+            recentArtworkTrackIds={summary?.recentArtworkTrackIds ?? []}
             onNavigateLibrary={onNavigateLibrary}
           />
         </div>

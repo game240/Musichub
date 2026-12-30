@@ -15,6 +15,10 @@ interface MusicFileStreamTarget {
     val durationMs: Long?
 }
 
+interface RecentArtworkTarget {
+    val id: Long
+}
+
 interface MusicFileRepository : JpaRepository<MusicFile, Long> {
     fun findByIdAndUserId(id: Long, userId: Long): Optional<MusicFile>
 
@@ -43,7 +47,7 @@ interface MusicFileRepository : JpaRepository<MusicFile, Long> {
 
     @Query(
         """
-        SELECT m.artworkStorageKey
+        SELECT m.id AS id
         FROM MusicFile m
         WHERE m.user.id = :userId
           AND m.status = :status
@@ -51,11 +55,11 @@ interface MusicFileRepository : JpaRepository<MusicFile, Long> {
         ORDER BY m.createdAt DESC
         """
     )
-    fun findRecentArtworkStorageKeys(
+    fun findRecentArtworkTargets(
         userId: Long,
         status: MusicFileStatus,
         pageable: Pageable
-    ): List<String>
+    ): List<RecentArtworkTarget>
 
     @Query("SELECT m.user.id, COUNT(m) FROM MusicFile m WHERE m.status = :status AND m.user.id IN :userIds GROUP BY m.user.id")
     fun countTracksByUserIdsAndStatus(userIds: Collection<Long>, status: MusicFileStatus): List<Array<Any>>

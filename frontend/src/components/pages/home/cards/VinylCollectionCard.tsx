@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Disc3, ArrowRight, Music2, Music } from 'lucide-react';
 import { cn } from '../../../../utils/cn';
 import { formatBytes } from '../../../../utils/formatBytes';
+import { getCachedOrFetchArtworkUrl } from '../../../../stores/player/mediaCache';
 
 export interface VinylCollectionCardProps {
   trackCount: number;
   storageBytes?: number;
-  recentArtworks?: (string | null | undefined)[];
+  recentArtworkTrackIds?: number[];
   onNavigateLibrary: () => void;
   className?: string;
 }
@@ -14,12 +15,11 @@ export interface VinylCollectionCardProps {
 export const VinylCollectionCard: React.FC<VinylCollectionCardProps> = ({
   trackCount,
   storageBytes = 0,
-  recentArtworks = [],
+  recentArtworkTrackIds = [],
   onNavigateLibrary,
   className = '',
 }) => {
-  // Take up to 3 valid artwork covers, or use fallback gradients
-  const validArtworks = recentArtworks.filter((url): url is string => Boolean(url));
+  const artworkTrackIds = recentArtworkTrackIds.slice(0, 3);
 
   return (
     <div
@@ -84,47 +84,29 @@ export const VinylCollectionCard: React.FC<VinylCollectionCardProps> = ({
         <div className="relative z-20 flex items-center justify-center w-full">
           {/* Layer 1: Left tilted card */}
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-gradient-to-br from-neutral-800 to-neutral-900 border border-white/[0.1] shadow-xl overflow-hidden transform -rotate-12 -translate-x-6 sm:-translate-x-8 transition-transform duration-300 group-hover:-rotate-16 group-hover:-translate-x-8 sm:group-hover:-translate-x-10 shrink-0">
-            {validArtworks[0] ? (
-              <img
-                src={validArtworks[0]}
-                alt="Artwork preview 1"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center bg-[#181a1d] text-neutral-400">
-                <Disc3 className="w-8 h-8 opacity-40" />
-              </div>
-            )}
+            <ArtworkPreview
+              trackId={artworkTrackIds[0]}
+              alt="Artwork preview 1"
+              fallback={<Disc3 className="w-8 h-8 opacity-40" />}
+            />
           </div>
 
           {/* Layer 2: Right tilted card */}
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-gradient-to-br from-[#2a273b] to-[#14131d] border border-white/[0.1] shadow-xl overflow-hidden transform rotate-6 translate-x-2 sm:translate-x-3 transition-transform duration-300 group-hover:rotate-8 group-hover:translate-x-3 sm:group-hover:translate-x-5 shrink-0">
-            {validArtworks[1] ? (
-              <img
-                src={validArtworks[1]}
-                alt="Artwork preview 2"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center bg-[#1d1928] text-neutral-400">
-                <Music2 className="w-8 h-8 opacity-40 text-[#5e6ad2]" />
-              </div>
-            )}
+            <ArtworkPreview
+              trackId={artworkTrackIds[1]}
+              alt="Artwork preview 2"
+              fallback={<Music2 className="w-8 h-8 opacity-40 text-[#5e6ad2]" />}
+            />
           </div>
 
           {/* Layer 3: Main prominent center card */}
           <div className="absolute w-22 h-22 sm:w-26 sm:h-26 rounded-xl bg-gradient-to-br from-[#1a1b1e] to-[#121316] border border-white/[0.15] shadow-2xl overflow-hidden transform -rotate-2 group-hover:scale-105 group-hover:-rotate-1 transition-all duration-300 shrink-0">
-            {validArtworks[2] || validArtworks[0] ? (
-              <img
-                src={validArtworks[2] || validArtworks[0]}
-                alt="Main artwork preview"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#1f2024] to-[#121315] text-[#5e6ad2]">
-                <Disc3 className="w-10 h-10 animate-spin-slow opacity-60" />
-              </div>
-            )}
+            <ArtworkPreview
+              trackId={artworkTrackIds[2] ?? artworkTrackIds[0]}
+              alt="Main artwork preview"
+              fallback={<Disc3 className="w-10 h-10 animate-spin-slow opacity-60" />}
+            />
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
           </div>
         </div>
@@ -138,5 +120,49 @@ export const VinylCollectionCard: React.FC<VinylCollectionCardProps> = ({
         </span>
       </div>
     </div>
+  );
+};
+
+interface ArtworkPreviewProps {
+  trackId?: number;
+  alt: string;
+  fallback: React.ReactNode;
+}
+
+const ArtworkPreview: React.FC<ArtworkPreviewProps> = ({ trackId, alt, fallback }) => {
+  const [artwork, setArtwork] = useState<{ trackId: number; url: string | null } | null>(null);
+  const [artworkErrorTrackId, setArtworkErrorTrackId] = useState<number | null>(null);
+
+  const artworkUrl = artwork?.trackId === trackId ? artwork.url : null;
+  const hasArtworkError = artworkErrorTrackId === trackId;
+
+  useEffect(() => {
+    if (trackId === undefined) return;
+
+    let isMounted = true;
+    void getCachedOrFetchArtworkUrl(trackId)
+      .then((url) => {
+        if (isMounted) setArtwork({ trackId, url });
+      })
+      .catch(() => {
+        if (isMounted) setArtwork({ trackId, url: null });
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [trackId]);
+
+  if (!artworkUrl || hasArtworkError) {
+    return <div className="w-full h-full flex items-center justify-center">{fallback}</div>;
+  }
+
+  return (
+    <img
+      src={artworkUrl}
+      alt={alt}
+      onError={() => setArtworkErrorTrackId(trackId ?? null)}
+      className="w-full h-full object-cover"
+    />
   );
 };

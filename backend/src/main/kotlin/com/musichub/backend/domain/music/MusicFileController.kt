@@ -60,7 +60,7 @@ data class MetadataSuggestionsResponse(
 
 data class LibrarySummaryDto(
     val totalTrackCount: Long,
-    val recentArtworkUrls: List<String>
+    val recentArtworkTrackIds: List<Long>
 )
 
 data class MusicFileDto(
@@ -203,7 +203,7 @@ class MusicFileController(
         } else {
             musicFileService.listMusicFilesSlice(user.id, pageable, search)
         }
-        return ResponseEntity.ok(slice.map { musicFileService.toDto(it) })
+        return ResponseEntity.ok(slice.map { musicFileService.toListDto(it) })
     }
 
     @GetMapping("/all")
@@ -213,7 +213,7 @@ class MusicFileController(
         @RequestParam(required = false) search: String? = null
     ): ResponseEntity<List<MusicFileDto>> {
         val tracks = musicFileService.listAllMusicFiles(user.id, sort, search)
-            .map { musicFileService.toDto(it) }
+            .map { musicFileService.toListDto(it) }
         return ResponseEntity.ok(tracks)
     }
 

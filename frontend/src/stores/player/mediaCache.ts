@@ -101,6 +101,7 @@ interface CachedArtworkUrl {
 }
 
 const artworkUrlCache = new Map<number, CachedArtworkUrl>();
+const inFlightArtworkUrlRequests = new Map<number, Promise<string | null>>();
 
 export const getCachedArtworkUrl = (trackId: number): string | null | undefined => {
   const cached = artworkUrlCache.get(trackId);
@@ -117,16 +118,35 @@ export const cacheArtworkUrl = (trackId: number, url: string | null): void => {
   });
 };
 
+export const getCachedOrFetchArtworkUrl = async (trackId: number): Promise<string | null> => {
+  const cached = getCachedArtworkUrl(trackId);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const existingRequest = inFlightArtworkUrlRequests.get(trackId);
+  if (existingRequest) {
+    return existingRequest;
+  }
+
+  const requestPromise = musicApi
+    .getArtworkUrl(trackId)
+    .then((url) => {
+      cacheArtworkUrl(trackId, url);
+      return url;
+    })
+    .finally(() => {
+      if (inFlightArtworkUrlRequests.get(trackId) === requestPromise) {
+        inFlightArtworkUrlRequests.delete(trackId);
+      }
+    });
+
+  inFlightArtworkUrlRequests.set(trackId, requestPromise);
+  return requestPromise;
+};
+
 export const prefetchTrackArtwork = (track: MusicFileDto): void => {
   if (!track.artworkUrl && track.hasArtwork) {
-    const cachedArt = getCachedArtworkUrl(track.id);
-    if (cachedArt === undefined) {
-      musicApi
-        .getArtworkUrl(track.id)
-        .then((url) => {
-          cacheArtworkUrl(track.id, url);
-        })
-        .catch(() => {});
-    }
+    void getCachedOrFetchArtworkUrl(track.id).catch(() => {});
   }
 };
