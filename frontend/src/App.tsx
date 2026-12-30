@@ -11,6 +11,7 @@ import { AppSidebar } from './components/organisms/AppSidebar';
 import { Skeleton } from './components/atoms/Skeleton';
 import { TooltipProvider } from './components/atoms/Tooltip';
 import { ToastContainer } from './components/organisms/ToastContainer';
+import { InstallAppButton } from './components/atoms/InstallAppButton';
 import { HomePageSkeleton } from './components/pages/home/HomePageSkeleton';
 import { LibraryPageSkeleton } from './components/pages/library/LibraryPageSkeleton';
 import { PlaylistDetailSkeleton } from './components/pages/playlists/detail/PlaylistDetailSkeleton';
@@ -475,6 +476,7 @@ export const App: React.FC = () => {
       <TooltipProvider delayDuration={150}>
         <ToastContainer />
         <AppContent />
+        <InstallAppButton />
         <FloatingTagSyncWidget />
         <LyricsJobProgressModal />
       </TooltipProvider>
