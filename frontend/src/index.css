@@ -10,6 +10,8 @@
 
 :root {
   color-scheme: dark;
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
   --bg-canvas: #08090a;
   --bg-surface: #0f1011;
   --bg-elevated: #151618;
@@ -19,6 +21,40 @@
   --brand-primary: #5e6ad2;
   --brand-hover: #6f7cf4;
   --brand-subtle: rgba(94, 106, 210, 0.15);
+}
+
+.safe-area-top-14 {
+  min-height: calc(3.5rem + var(--safe-area-inset-top));
+  padding-top: var(--safe-area-inset-top);
+}
+
+.safe-area-top-16 {
+  min-height: calc(4rem + var(--safe-area-inset-top));
+  padding-top: var(--safe-area-inset-top);
+}
+
+.safe-area-top {
+  padding-top: var(--safe-area-inset-top);
+}
+
+.safe-area-header-offset {
+  top: calc(3.5rem + var(--safe-area-inset-top));
+}
+
+.safe-area-header-max-height {
+  max-height: calc(100vh - 3.5rem - var(--safe-area-inset-top));
+}
+
+.safe-area-toast-offset {
+  top: calc(1.25rem + var(--safe-area-inset-top));
+}
+
+.safe-area-overlay-control {
+  top: calc(0.625rem + var(--safe-area-inset-top));
+}
+
+.safe-area-bottom {
+  padding-bottom: var(--safe-area-inset-bottom);
 }
 
 *,

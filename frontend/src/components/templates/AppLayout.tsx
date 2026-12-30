@@ -80,7 +80,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       {sidebar && (
         <aside
           aria-label="사이드바 탐색"
-          className="hidden lg:flex flex-col w-64 shrink-0 border-r border-white/[0.08] bg-[#0a0b0c] fixed left-0 top-0 bottom-0 z-30 pb-24"
+          className="hidden lg:flex flex-col w-64 shrink-0 border-r border-white/[0.08] bg-[#0a0b0c] fixed left-0 top-0 bottom-0 z-30 pb-24 safe-area-top"
         >
           {sidebar}
         </aside>
@@ -89,7 +89,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       {/* Main Content & Header Column */}
       <div className={`flex-1 flex flex-col min-w-0 ${sidebar ? 'lg:pl-64' : ''}`}>
         {/* Sticky Top Header */}
-        <header className="sticky top-0 z-20 w-full h-14 bg-[#08090a]/80 backdrop-blur-xl border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between">
+        <header className="sticky top-0 z-20 w-full h-14 safe-area-top-14 bg-[#08090a]/80 backdrop-blur-xl border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {sidebar && (
               <button
@@ -140,7 +140,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
           {/* Drawer content panel */}
           <div
-            className={`fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-[#0c0d0e] border-r border-white/[0.08] shadow-2xl flex flex-col z-10 pb-20 transform transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            className={`fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-[#0c0d0e] border-r border-white/[0.08] shadow-2xl flex flex-col z-10 pb-20 safe-area-top transform transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               isDrawerOpen ? 'translate-x-0' : '-translate-x-full'
             }`}
           >
@@ -150,7 +150,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       )}
 
       {/* Sticky Bottom Dock (Player Slot) */}
-      {bottomBar ? <aside className="fixed bottom-0 left-0 right-0 z-50">{bottomBar}</aside> : null}
+      {bottomBar ? (
+        <aside className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom">{bottomBar}</aside>
+      ) : null}
     </div>
   );
 };

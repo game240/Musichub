@@ -97,7 +97,7 @@ export const PlayerQueueDrawer: React.FC<PlayerQueueDrawerProps> = ({
       {/* Slide-expand drawer panel */}
       <aside
         aria-label="재생목록 대기열"
-        className={`fixed top-0 bottom-16 md:bottom-20 right-0 w-full max-w-[380px] sm:w-96 bg-[#0f1011]/95 border-l border-white/[0.08] z-40 backdrop-blur-xl flex flex-col transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed top-0 bottom-16 md:bottom-20 right-0 w-full max-w-[380px] safe-area-top sm:w-96 bg-[#0f1011]/95 border-l border-white/[0.08] z-40 backdrop-blur-xl flex flex-col transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isOpen
             ? 'translate-x-0 opacity-100 pointer-events-auto shadow-[-12px_0_36px_rgba(0,0,0,0.5)]'
             : 'translate-x-full opacity-0 pointer-events-none'

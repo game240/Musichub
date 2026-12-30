@@ -322,7 +322,7 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
         aria-label="지금 재생 중 및 가사"
         aria-hidden={!isOpen}
         className={cn(
-          'fixed inset-0 z-40 bg-[#08090a] pb-16 md:pb-20 flex flex-col overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          'fixed inset-0 z-40 safe-area-top bg-[#08090a] pb-16 md:pb-20 flex flex-col overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
           isOpen
             ? 'translate-y-0 opacity-100 pointer-events-auto'
             : 'translate-y-6 opacity-0 pointer-events-none',
@@ -342,7 +342,7 @@ export const PlayerLyricsOverlay: React.FC<PlayerLyricsOverlayProps> = ({
         />
 
         {/* Top-Center Subtle Close Control */}
-        <div className="absolute top-2.5 md:top-3.5 left-1/2 -translate-x-1/2 z-20">
+        <div className="absolute safe-area-overlay-control md:top-3.5 left-1/2 -translate-x-1/2 z-20">
           <Tooltip content="닫기" side="bottom">
             <button
               type="button"
