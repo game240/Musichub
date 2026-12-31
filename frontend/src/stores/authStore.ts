@@ -74,9 +74,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
       setAccessToken(token, expiresIn);
       setAuthSessionHint(true);
       set({ user, isAuthenticated: true, isLoading: false });
-      if (typeof user.volume === 'number') {
-        usePlayerStore.getState().initVolumeFromUser(user.volume);
-      }
       playbackApi
         .getPlaybackState()
         .then((playback) => {
@@ -123,9 +120,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
           setAccessToken(response.accessToken, response.expiresIn);
           setAuthSessionHint(true);
           set({ user: response.user, isAuthenticated: true, isLoading: false });
-          if (typeof response.user.volume === 'number') {
-            usePlayerStore.getState().initVolumeFromUser(response.user.volume);
-          }
           playbackApi
             .getPlaybackState()
             .then((playback) => {

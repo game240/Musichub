@@ -68,7 +68,6 @@ export interface PlayerState {
   resume: () => void;
   seekTo: (timeInSeconds: number) => void;
   setVolume: (volume: number) => void;
-  initVolumeFromUser: (volumePercent: number) => void;
   initPlaybackState: (state: PlaybackStateDto) => void;
   toggleMute: () => void;
   toggleRepeat: () => void;
