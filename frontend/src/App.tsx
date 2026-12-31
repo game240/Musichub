@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { hasAuthSessionHint, useAuthStore } from './stores/authStore';
 import { isAuthenticatedRoutePath, preloadRouteChunksForPath } from './utils/routePreload';
@@ -15,6 +15,8 @@ import { InstallAppButton } from './components/atoms/InstallAppButton';
 import { HomePageSkeleton } from './components/pages/home/HomePageSkeleton';
 import { LibraryPageSkeleton } from './components/pages/library/LibraryPageSkeleton';
 import { PlaylistDetailSkeleton } from './components/pages/playlists/detail/PlaylistDetailSkeleton';
+
+const FOREGROUND_REFRESH_THROTTLE_MS = 60_000;
 
 const LoginPage = lazy(() =>
   import('./components/pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
@@ -130,16 +132,64 @@ const AppContent: React.FC = () => {
   );
   const [legalOrigin, setLegalOrigin] = useState<'login' | 'about' | 'home' | null>(null);
   const hasSessionHint = useMemo(() => hasAuthSessionHint(), []);
+  const lastForegroundRefreshAtRef = useRef(0);
+  const previousScreenRef = useRef({ route: currentRoute, playlistId: selectedPlaylistId });
   const [isInitializingAuth, setIsInitializingAuth] = useState(() => {
     return isAuthenticatedRoutePath(window.location.pathname);
   });
 
   useEffect(() => {
     const isAuthenticatedRoute = isAuthenticatedRoutePath(window.location.pathname);
+    if (hasAuthSessionHint() || isAuthenticatedRoute) {
+      lastForegroundRefreshAtRef.current = Date.now();
+    }
     checkAuthSession({ forceRefresh: isAuthenticatedRoute }).finally(() => {
       setIsInitializingAuth(false);
     });
   }, [checkAuthSession]);
+
+  const refreshSessionOnForeground = useCallback(() => {
+    if (document.visibilityState === 'hidden' || !hasAuthSessionHint()) {
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastForegroundRefreshAtRef.current < FOREGROUND_REFRESH_THROTTLE_MS) {
+      return;
+    }
+
+    lastForegroundRefreshAtRef.current = now;
+    void checkAuthSession({ forceRefresh: true });
+  }, [checkAuthSession]);
+
+  useEffect(() => {
+    document.addEventListener('visibilitychange', refreshSessionOnForeground);
+    window.addEventListener('focus', refreshSessionOnForeground);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshSessionOnForeground);
+      window.removeEventListener('focus', refreshSessionOnForeground);
+    };
+  }, [refreshSessionOnForeground]);
+
+  useEffect(() => {
+    const previousScreen = previousScreenRef.current;
+    previousScreenRef.current = { route: currentRoute, playlistId: selectedPlaylistId };
+
+    const enteredNewScreen =
+      previousScreen.route !== currentRoute || previousScreen.playlistId !== selectedPlaylistId;
+    const isPublicScreen = currentRoute === 'login' || currentRoute === 'about';
+    if (
+      !enteredNewScreen ||
+      !isAuthenticated ||
+      isPublicScreen ||
+      previousScreen.route === 'login'
+    ) {
+      return;
+    }
+
+    lastForegroundRefreshAtRef.current = Date.now();
+    void checkAuthSession({ forceRefresh: true });
+  }, [checkAuthSession, currentRoute, isAuthenticated, selectedPlaylistId]);
 
   // Preload the active route chunk in parallel with auth session refresh for returning users
   useEffect(() => {
