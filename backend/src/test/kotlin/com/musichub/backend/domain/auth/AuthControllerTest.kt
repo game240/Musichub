@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
+import org.mockito.BDDMockito.willThrow
 import org.mockito.BDDMockito.then
 import org.mockito.Mockito.mock
 import org.springframework.http.HttpStatus
@@ -81,5 +82,17 @@ class AuthControllerTest {
 
         assertEquals(HttpStatus.UNAUTHORIZED, missingResponse.statusCode)
         assertEquals(HttpStatus.UNAUTHORIZED, blankResponse.statusCode)
+    }
+
+    @Test
+    fun `refresh returns 401 when refresh token is invalid or revoked`() {
+        val responseServlet = MockHttpServletResponse()
+        willThrow(IllegalArgumentException("invalid refresh token"))
+            .given(authService)
+            .refresh("invalid-token", "MockAgent")
+
+        val response = authController.refresh("invalid-token", "MockAgent", responseServlet)
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.statusCode)
     }
 }

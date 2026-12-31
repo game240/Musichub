@@ -200,6 +200,10 @@ export function registerTokenRefreshedHandler(handler: (response: AuthResponse) 
   tokenRefreshedHandler = handler;
 }
 
+export function isRefreshSessionInvalidError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 401;
+}
+
 export function refreshSessionSingleFlight(): Promise<AuthResponse> {
   if (inFlightRefreshPromise) {
     return inFlightRefreshPromise;
@@ -247,9 +251,9 @@ apiClient.interceptors.request.use(
           config.headers.Authorization = `Bearer ${refreshData.accessToken}`;
           return config;
         } catch (refreshError) {
-          setAccessToken(null);
-          if (logoutHandler) {
-            logoutHandler();
+          if (isRefreshSessionInvalidError(refreshError)) {
+            setAccessToken(null);
+            logoutHandler?.();
           }
           return Promise.reject(refreshError);
         }
@@ -292,9 +296,9 @@ apiClient.interceptors.response.use(
         }
         return apiClient(originalRequest);
       } catch (refreshError) {
-        setAccessToken(null);
-        if (logoutHandler) {
-          logoutHandler();
+        if (isRefreshSessionInvalidError(refreshError)) {
+          setAccessToken(null);
+          logoutHandler?.();
         }
         return Promise.reject(refreshError);
       }
