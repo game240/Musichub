@@ -22,7 +22,6 @@ import {
   createPlaybackSyncManager,
   loadSavedVolume,
   saveVolumeLocally,
-  syncVolumeToServerDebounced,
 } from './player/playbackSync';
 import {
   computeRemovedFromQueueState,
@@ -738,15 +737,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     setVolume: (volume: number) => {
       const safeVol = Math.max(0, Math.min(1, volume));
-      audioEngine.setVolume(safeVol);
-      audioEngine.setMuted(safeVol === 0);
-      set({ volume: safeVol, isMuted: safeVol === 0 });
-      saveVolumeLocally(safeVol);
-      syncVolumeToServerDebounced(safeVol);
-    },
-
-    initVolumeFromUser: (volumePercent: number) => {
-      const safeVol = Math.max(0, Math.min(100, volumePercent)) / 100;
       audioEngine.setVolume(safeVol);
       audioEngine.setMuted(safeVol === 0);
       set({ volume: safeVol, isMuted: safeVol === 0 });

@@ -75,7 +75,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
           </div>
           <ul className="text-xs text-neutral-400 list-disc list-inside space-y-1">
             <li>이용자가 업로드한 음원 파일 및 음원 메타데이터 (곡명, 아티스트, 앨범 등)</li>
-            <li>개인 재생목록(Playlist), 재생 큐(Queue) 및 플레이어 음량 설정값</li>
+            <li>개인 재생목록(Playlist) 및 재생 큐(Queue)</li>
             <li>서비스 보안 및 부정 이용 방지를 위한 접속 IP 주소, 브라우저 User-Agent 정보</li>
           </ul>
         </div>

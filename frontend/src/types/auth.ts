@@ -6,7 +6,6 @@ export interface UserDto {
   displayName: string | null;
   profileImageUrl: string | null;
   storageUsedBytes: number;
-  volume: number;
   role?: UserRole;
 }
 

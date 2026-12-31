@@ -9,16 +9,18 @@ const PLAYBACK_SYNC_DEBOUNCE_MS = 2500;
 const PLAYBACK_SYNC_INTERVAL_MS = 10_000;
 const PAUSE_SYNC_DEDUP_MS = 200;
 
-let volumeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
 export const loadSavedVolume = (): number => {
   if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem(INITIAL_VOLUME_KEY);
-    if (saved !== null) {
-      const parsed = parseFloat(saved);
-      if (!isNaN(parsed) && parsed >= 0 && parsed <= 1) {
-        return parsed;
+    try {
+      const saved = window.localStorage.getItem(INITIAL_VOLUME_KEY);
+      if (saved !== null) {
+        const parsed = parseFloat(saved);
+        if (!isNaN(parsed) && parsed >= 0 && parsed <= 1) {
+          return parsed;
+        }
       }
+    } catch {
+      return 1;
     }
   }
   return 1;
@@ -26,22 +28,12 @@ export const loadSavedVolume = (): number => {
 
 export const saveVolumeLocally = (volume: number): void => {
   if (typeof window !== 'undefined') {
-    localStorage.setItem(INITIAL_VOLUME_KEY, volume.toString());
-  }
-};
-
-export const syncVolumeToServerDebounced = (volume: number): void => {
-  if (volumeDebounceTimer) {
-    clearTimeout(volumeDebounceTimer);
-  }
-  volumeDebounceTimer = setTimeout(() => {
-    if (userApi.isLoggedIn()) {
-      const volumePercent = Math.round(volume * 100);
-      userApi.updateVolume(volumePercent).catch((err) => {
-        console.error('Failed to sync volume to server:', err);
-      });
+    try {
+      window.localStorage.setItem(INITIAL_VOLUME_KEY, volume.toString());
+    } catch {
+      // Ignore storage restrictions such as private browsing policies.
     }
-  }, 5000);
+  }
 };
 
 export interface PlaybackSyncSnapshot {
