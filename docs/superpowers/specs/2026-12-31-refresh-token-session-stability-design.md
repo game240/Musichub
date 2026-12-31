@@ -12,6 +12,7 @@ The Refresh Token cookie is also scoped to `/api/auth/refresh`, so the logout en
 - Preserve the existing single-flight behavior inside one tab.
 - Keep token values out of cross-tab messages and logs.
 - Allow the logout endpoint to receive the Refresh Token cookie.
+- Keep the current session during temporary refresh network or server failures.
 - Preserve the existing server-side reuse detection policy.
 
 ## Design
@@ -27,6 +28,10 @@ The frontend will wrap the existing refresh request in a browser-wide lock named
 - Do not broadcast access or Refresh Token values.
 
 When a tab waits for the lock, its request is sent after the previous tab has completed and the browser has applied the new `Set-Cookie` response. This prevents two tabs from submitting the same rotated token.
+
+### Refresh failure classification
+
+The refresh endpoint will return `401 Unauthorized` for an absent, expired, revoked, or otherwise invalid Refresh Token. The frontend will clear the session only for that response. Network failures, timeouts, and server errors will leave the current session state available for a later retry.
 
 ### Cookie scope
 

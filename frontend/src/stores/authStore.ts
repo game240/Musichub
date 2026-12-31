@@ -5,6 +5,7 @@ import {
   setAccessToken,
   registerLogoutHandler,
   registerTokenRefreshedHandler,
+  isRefreshSessionInvalidError,
 } from '../api/client';
 import { abortPendingLogout, authApi } from '../api/authApi';
 import { playbackApi } from '../api/playbackApi';
@@ -132,10 +133,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
             })
             .catch(() => {});
           return true;
-        } catch {
-          setAccessToken(null);
-          setAuthSessionHint(false);
-          set({ user: null, isAuthenticated: false, isLoading: false });
+        } catch (error) {
+          if (isRefreshSessionInvalidError(error)) {
+            setAccessToken(null);
+            setAuthSessionHint(false);
+            set({ user: null, isAuthenticated: false, isLoading: false });
+          } else {
+            set({ isLoading: false });
+          }
           return false;
         } finally {
           inFlightSessionCheck = null;

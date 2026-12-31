@@ -124,9 +124,15 @@ class AuthController(
         if (refreshToken.isNullOrBlank()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
         }
-        val result = authService.refresh(refreshToken, userAgent)
-        setRefreshTokenCookie(response, result.refreshToken, Duration.ofDays(7))
-        return ResponseEntity.ok(toAuthResponse(result))
+        return try {
+            val result = authService.refresh(refreshToken, userAgent)
+            setRefreshTokenCookie(response, result.refreshToken, Duration.ofDays(7))
+            ResponseEntity.ok(toAuthResponse(result))
+        } catch (_: IllegalArgumentException) {
+            ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        } catch (_: IllegalStateException) {
+            ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        }
     }
 
     @PostMapping("/logout")
