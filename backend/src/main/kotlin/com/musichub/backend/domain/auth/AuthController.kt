@@ -162,10 +162,19 @@ class AuthController(
             .httpOnly(true)
             .secure(cookieSecure)
             .sameSite("Strict")
-            .path("/api/auth/refresh")
+            .path("/api/auth")
             .maxAge(maxAge)
             .build()
 
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString())
+
+        val legacyCookie = ResponseCookie.from("refresh_token", "")
+            .httpOnly(true)
+            .secure(cookieSecure)
+            .sameSite("Strict")
+            .path("/api/auth/refresh")
+            .maxAge(Duration.ZERO)
+            .build()
+        response.addHeader(HttpHeaders.SET_COOKIE, legacyCookie.toString())
     }
 }

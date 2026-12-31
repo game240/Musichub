@@ -61,7 +61,15 @@ class AuthControllerTest {
         assertEquals("access-token-123", response.body?.accessToken)
         assertEquals("test@example.com", response.body?.user?.email)
         assertNotNull(responseServlet.getHeader("Set-Cookie"))
-        assertTrue(responseServlet.getHeader("Set-Cookie")!!.contains("refresh_token=refresh-token-456"))
+        val setCookie = responseServlet.getHeader("Set-Cookie")!!
+        assertTrue(setCookie.contains("refresh_token=refresh-token-456"))
+        assertTrue(setCookie.contains("Path=/api/auth"))
+        assertTrue(setCookie.contains("Max-Age=604800"))
+        assertTrue(
+            responseServlet.getHeaders("Set-Cookie").any {
+                it.contains("Path=/api/auth/refresh") && it.contains("Max-Age=0")
+            }
+        )
     }
 
     @Test

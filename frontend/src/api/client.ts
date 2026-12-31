@@ -4,6 +4,16 @@ import type { AuthResponse } from '../types/auth';
 const PROACTIVE_REFRESH_SKEW_MS = 90_000;
 const ACCESS_TOKEN_EXPIRY_BUFFER_MS = 5_000;
 const MIN_PROACTIVE_REFRESH_DELAY_MS = 10_000;
+const CROSS_TAB_REFRESH_LOCK_NAME = 'musichub-auth-refresh';
+const CROSS_TAB_REFRESH_LOCK_KEY = 'musichub_auth_refresh_lock';
+const CROSS_TAB_REFRESH_LOCK_TTL_MS = 15_000;
+const CROSS_TAB_REFRESH_LOCK_RETRY_MS = 50;
+const REFRESH_REQUEST_TIMEOUT_MS = 10_000;
+
+type RefreshLockLease = {
+  owner: string;
+  expiresAt: number;
+};
 
 let currentAccessToken: string | null = null;
 let tokenExpiresAtMs: number | null = null;
@@ -11,6 +21,90 @@ let proactiveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let logoutHandler: (() => void) | null = null;
 let tokenRefreshedHandler: ((response: AuthResponse) => void) | null = null;
 let inFlightRefreshPromise: Promise<AuthResponse> | null = null;
+
+const refreshLockOwner = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+function waitForRefreshLockRetry(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, CROSS_TAB_REFRESH_LOCK_RETRY_MS);
+  });
+}
+
+function parseRefreshLockLease(value: string | null): RefreshLockLease | null {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(value) as Partial<RefreshLockLease>;
+    if (typeof parsed.owner !== 'string' || typeof parsed.expiresAt !== 'number') {
+      return null;
+    }
+    return { owner: parsed.owner, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+async function withLocalStorageRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+  if (typeof window === 'undefined') {
+    return operation();
+  }
+
+  let storage: Storage;
+  try {
+    storage = window.localStorage;
+  } catch {
+    return operation();
+  }
+
+  while (true) {
+    let acquired = false;
+    try {
+      const currentLease = parseRefreshLockLease(storage.getItem(CROSS_TAB_REFRESH_LOCK_KEY));
+      const now = Date.now();
+      if (!currentLease || currentLease.expiresAt <= now) {
+        const lease: RefreshLockLease = {
+          owner: refreshLockOwner,
+          expiresAt: now + CROSS_TAB_REFRESH_LOCK_TTL_MS,
+        };
+        storage.setItem(CROSS_TAB_REFRESH_LOCK_KEY, JSON.stringify(lease));
+        const confirmedLease = parseRefreshLockLease(storage.getItem(CROSS_TAB_REFRESH_LOCK_KEY));
+
+        if (confirmedLease?.owner === refreshLockOwner) {
+          acquired = true;
+        }
+      }
+    } catch {
+      return operation();
+    }
+
+    if (acquired) {
+      try {
+        return await operation();
+      } finally {
+        try {
+          const latestLease = parseRefreshLockLease(storage.getItem(CROSS_TAB_REFRESH_LOCK_KEY));
+          if (latestLease?.owner === refreshLockOwner) {
+            storage.removeItem(CROSS_TAB_REFRESH_LOCK_KEY);
+          }
+        } catch {
+          // Ignore storage cleanup failures after the refresh result is settled
+        }
+      }
+    }
+
+    await waitForRefreshLockRetry();
+  }
+}
+
+async function withCrossTabRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request(CROSS_TAB_REFRESH_LOCK_NAME, operation);
+  }
+
+  return withLocalStorageRefreshLock(operation);
+}
 
 function isAuthEndpoint(url?: string): boolean {
   if (!url) {
@@ -111,17 +205,25 @@ export function refreshSessionSingleFlight(): Promise<AuthResponse> {
     return inFlightRefreshPromise;
   }
 
-  inFlightRefreshPromise = axios
-    .post<AuthResponse>('/api/auth/refresh', {}, { withCredentials: true })
-    .then((refreshResponse) => {
-      const data = refreshResponse.data;
-      setAccessToken(data.accessToken, data.expiresIn);
-      tokenRefreshedHandler?.(data);
-      return data;
-    })
-    .finally(() => {
-      inFlightRefreshPromise = null;
-    });
+  inFlightRefreshPromise = withCrossTabRefreshLock(() =>
+    axios
+      .post<AuthResponse>(
+        '/api/auth/refresh',
+        {},
+        {
+          withCredentials: true,
+          timeout: REFRESH_REQUEST_TIMEOUT_MS,
+        },
+      )
+      .then((refreshResponse) => {
+        const data = refreshResponse.data;
+        setAccessToken(data.accessToken, data.expiresIn);
+        tokenRefreshedHandler?.(data);
+        return data;
+      }),
+  ).finally(() => {
+    inFlightRefreshPromise = null;
+  });
 
   return inFlightRefreshPromise;
 }
