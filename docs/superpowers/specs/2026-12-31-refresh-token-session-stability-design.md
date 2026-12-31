@@ -13,6 +13,7 @@ The Refresh Token cookie is also scoped to `/api/auth/refresh`, so the logout en
 - Keep token values out of cross-tab messages and logs.
 - Allow the logout endpoint to receive the Refresh Token cookie.
 - Keep the current session during temporary refresh network or server failures.
+- Refresh the authenticated user snapshot when the app returns to the foreground or enters another authenticated screen.
 - Preserve the existing server-side reuse detection policy.
 
 ## Design
@@ -32,6 +33,10 @@ When a tab waits for the lock, its request is sent after the previous tab has co
 ### Refresh failure classification
 
 The refresh endpoint will return `401 Unauthorized` for an absent, expired, revoked, or otherwise invalid Refresh Token. The frontend will clear the session only for that response. Network failures, timeouts, and server errors will leave the current session state available for a later retry.
+
+### Foreground and screen-entry refresh
+
+The app will call `checkAuthSession({ forceRefresh: true })` when an authenticated tab becomes visible or focused, and when navigation enters another authenticated screen. Foreground calls will be throttled for one minute to avoid rotating the token on repeated focus events. The existing in-flight request sharing and cross-tab lock will continue to deduplicate concurrent refreshes.
 
 ### Cookie scope
 
